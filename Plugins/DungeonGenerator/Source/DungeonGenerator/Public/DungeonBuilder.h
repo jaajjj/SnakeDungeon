@@ -5,13 +5,10 @@
 #include "DungeonTypes.h"
 #include "DungeonBuilder.generated.h"
 
+class UDungeonConfig;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 
-/**
- * Genere une salle de donjon a partir d'une seed et l'affiche avec
- * un UInstancedStaticMeshComponent par type de case.
- */
 UCLASS(Blueprintable)
 class DUNGEONGENERATOR_API ADungeonBuilder : public AActor
 {
@@ -20,29 +17,22 @@ class DUNGEONGENERATOR_API ADungeonBuilder : public AActor
 public:
 	ADungeonBuilder();
 
-	/** Seed de generation : meme seed = meme salle. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation")
+	//meme seed = meme donjon
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
 	int32 Seed = 12345;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "3"))
-	int32 RoomWidth = 15;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
+	TObjectPtr<UDungeonConfig> Config;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "3"))
-	int32 RoomHeight = 11;
-
-	/** Nombre d'orbes places au hasard sur le sol. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Generation", meta = (ClampMin = "0"))
-	int32 OrbCount = 5;
-
-	/** Regenere automatiquement dans l'editeur quand une propriete change. */
-	UPROPERTY(EditAnywhere, Category = "Dungeon|Generation")
+	UPROPERTY(EditAnywhere, Category = "Dungeon")
 	bool bGenerateInEditor = true;
 
-	/** Taille d'une case en unites Unreal. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rendering", meta = (ClampMin = "1"))
+	UPROPERTY(EditAnywhere, Category = "Dungeon")
+	bool bDrawDebugRooms = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rendering")
 	float TileSize = 100.f;
 
-	/** Meshes provisoires (formes de base du moteur), remplacables plus tard par un DataAsset. */
 	UPROPERTY(EditAnywhere, Category = "Dungeon|Rendering")
 	TObjectPtr<UStaticMesh> FloorMesh;
 
@@ -50,26 +40,16 @@ public:
 	TObjectPtr<UStaticMesh> WallMesh;
 
 	UPROPERTY(EditAnywhere, Category = "Dungeon|Rendering")
-	TObjectPtr<UStaticMesh> DoorMesh;
-
-	UPROPERTY(EditAnywhere, Category = "Dungeon|Rendering")
 	TObjectPtr<UStaticMesh> OrbMesh;
 
-	/** Derniere salle generee. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
-	FRoom CurrentRoom;
+	TArray<FRoom> Rooms;
 
-	/** Genere une salle : murs sur le bord, sol a l'interieur, quelques orbes. */
-	UFUNCTION(BlueprintCallable, Category = "Dungeon")
-	FRoom GenerateRoom(int32 Width, int32 Height);
-
-	/** Reinitialise la seed, genere la salle et reconstruit l'affichage. */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Dungeon")
 	void Generate();
 
-	/** Reconstruit les instances a partir de CurrentRoom. */
-	UFUNCTION(BlueprintCallable, Category = "Dungeon")
-	void BuildVisuals();
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Dungeon")
+	void DrawDebugRooms() const;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -85,16 +65,15 @@ protected:
 	TObjectPtr<UInstancedStaticMeshComponent> WallInstances;
 
 	UPROPERTY(VisibleAnywhere, Category = "Dungeon|Components")
-	TObjectPtr<UInstancedStaticMeshComponent> DoorInstances;
-
-	UPROPERTY(VisibleAnywhere, Category = "Dungeon|Components")
 	TObjectPtr<UInstancedStaticMeshComponent> OrbInstances;
 
 private:
 	FRandomStream RandomStream;
 
-	UInstancedStaticMeshComponent* CreateTileComponent(FName Name);
+	FRoom CreateRoom(int32 Width, int32 Height, int32 NumOrbs);
+	void SeparateRooms(int32 Spacing);
+	void CenterRooms();
+	void BuildVisuals();
 
-	/** Centre d'une case (X, Y) en espace local de l'acteur, au niveau du sol. */
-	FVector TileToLocal(int32 X, int32 Y) const;
+	FVector GridToLocal(FIntPoint Cell) const;
 };

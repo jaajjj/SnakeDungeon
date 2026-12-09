@@ -1,6 +1,8 @@
 #include "DungeonBuilder.h"
 
+#include "DungeonConfig.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -12,28 +14,24 @@ ADungeonBuilder::ADungeonBuilder()
 	Root->SetMobility(EComponentMobility::Static);
 	SetRootComponent(Root);
 
-	FloorInstances = CreateTileComponent(TEXT("FloorInstances"));
-	WallInstances = CreateTileComponent(TEXT("WallInstances"));
-	DoorInstances = CreateTileComponent(TEXT("DoorInstances"));
-	OrbInstances = CreateTileComponent(TEXT("OrbInstances"));
+	//un composant par type de case, chaque case = une instance
+	FloorInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FloorInstances"));
+	WallInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("WallInstances"));
+	OrbInstances = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("OrbInstances"));
 
-	// Formes de base du moteur, en attendant les vrais assets.
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	for (UInstancedStaticMeshComponent* Instances : { FloorInstances.Get(), WallInstances.Get(), OrbInstances.Get() })
+	{
+		Instances->SetupAttachment(Root);
+		Instances->SetMobility(EComponentMobility::Static);
+	}
 
-	FloorMesh = PlaneFinder.Object;
-	WallMesh = CubeFinder.Object;
-	DoorMesh = CubeFinder.Object;
-	OrbMesh = SphereFinder.Object;
-}
-
-UInstancedStaticMeshComponent* ADungeonBuilder::CreateTileComponent(FName Name)
-{
-	UInstancedStaticMeshComponent* Component = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
-	Component->SetupAttachment(Root);
-	Component->SetMobility(EComponentMobility::Static);
-	return Component;
+	//formes de base du moteur en attendant les vrais assets
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	FloorMesh = Plane.Object;
+	WallMesh = Cube.Object;
+	OrbMesh = Sphere.Object;
 }
 
 void ADungeonBuilder::OnConstruction(const FTransform& Transform)
@@ -50,63 +48,174 @@ void ADungeonBuilder::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Les instances creees dans l'editeur sont deja sauvegardees avec le niveau :
-	// on ne regenere en jeu que si rien n'a ete construit.
-	if (CurrentRoom.Tiles.Num() == 0)
+	//le donjon genere dans l'editeur est deja sauvegarde avec le niveau
+	if (Rooms.Num() == 0)
 	{
 		Generate();
+	}
+	else
+	{
+		DrawDebugRooms();
 	}
 }
 
 void ADungeonBuilder::Generate()
 {
+	Rooms.Empty();
+
+	if (!Config)
+	{
+		BuildVisuals();
+		DrawDebugRooms();
+		return;
+	}
+
+	//tout le random part d'ici, donc meme seed = meme donjon
 	RandomStream.Initialize(Seed);
-	CurrentRoom = GenerateRoom(RoomWidth, RoomHeight);
+
+	//1. des salles de taille aleatoire, empilees pres du centre
+	for (int32 i = 0; i < Config->RoomCount; i++)
+	{
+		const int32 Width = RandomStream.RandRange(Config->MinRoomSize.X, Config->MaxRoomSize.X);
+		const int32 Height = RandomStream.RandRange(Config->MinRoomSize.Y, Config->MaxRoomSize.Y);
+
+		//point au hasard dans un cercle (la racine evite d'avoir toutes les salles au centre)
+		const float Angle = RandomStream.FRandRange(0.f, 2.f * PI);
+		const float Distance = Config->SpawnRadius * FMath::Sqrt(RandomStream.FRand());
+		const FIntPoint Center(FMath::RoundToInt(FMath::Cos(Angle) * Distance), FMath::RoundToInt(FMath::Sin(Angle) * Distance));
+
+		FRoom Room = CreateRoom(Width, Height, Config->OrbsPerRoom);
+		Room.Position = Center - FIntPoint(Width / 2, Height / 2);
+		Rooms.Add(Room);
+	}
+
+	//2. on les ecarte jusqu'a ce qu'elles ne se touchent plus
+	SeparateRooms(Config->RoomSpacing);
+
+	//3. on recentre le tout sur l'acteur
+	CenterRooms();
+
 	BuildVisuals();
+	DrawDebugRooms();
 }
 
-FRoom ADungeonBuilder::GenerateRoom(int32 Width, int32 Height)
+FRoom ADungeonBuilder::CreateRoom(int32 Width, int32 Height, int32 NumOrbs)
 {
 	FRoom Room;
-	Room.Init(FMath::Max(3, Width), FMath::Max(3, Height), ETileType::Floor);
+	Room.Init(Width, Height, ETileType::Floor);
 
-	// Murs sur tout le contour.
-	for (int32 X = 0; X < Room.Width; ++X)
+	//murs sur le contour
+	for (int32 X = 0; X < Width; X++)
 	{
 		Room.SetTile(X, 0, ETileType::Wall);
-		Room.SetTile(X, Room.Height - 1, ETileType::Wall);
+		Room.SetTile(X, Height - 1, ETileType::Wall);
 	}
-	for (int32 Y = 0; Y < Room.Height; ++Y)
+	for (int32 Y = 0; Y < Height; Y++)
 	{
 		Room.SetTile(0, Y, ETileType::Wall);
-		Room.SetTile(Room.Width - 1, Y, ETileType::Wall);
+		Room.SetTile(Width - 1, Y, ETileType::Wall);
 	}
 
-	// Orbes sur des cases de sol choisies au hasard (sans doublon).
-	TArray<FIntPoint> FreeFloor;
-	for (int32 Y = 1; Y < Room.Height - 1; ++Y)
+	//on liste les cases de sol pour ne jamais mettre deux orbes au meme endroit
+	TArray<FIntPoint> FreeCells;
+	for (int32 Y = 1; Y < Height - 1; Y++)
 	{
-		for (int32 X = 1; X < Room.Width - 1; ++X)
+		for (int32 X = 1; X < Width - 1; X++)
 		{
-			FreeFloor.Add(FIntPoint(X, Y));
+			FreeCells.Add(FIntPoint(X, Y));
 		}
 	}
 
-	const int32 OrbsToPlace = FMath::Min(OrbCount, FreeFloor.Num());
-	for (int32 i = 0; i < OrbsToPlace; ++i)
+	for (int32 i = 0; i < NumOrbs && FreeCells.Num() > 0; i++)
 	{
-		const int32 Pick = RandomStream.RandRange(0, FreeFloor.Num() - 1);
-		const FIntPoint Cell = FreeFloor[Pick];
-		FreeFloor.RemoveAtSwap(Pick);
-		Room.SetTile(Cell.X, Cell.Y, ETileType::Orb);
+		const int32 Index = RandomStream.RandRange(0, FreeCells.Num() - 1);
+		Room.SetTile(FreeCells[Index].X, FreeCells[Index].Y, ETileType::Orb);
+		FreeCells.RemoveAt(Index);
 	}
 
 	return Room;
 }
 
-FVector ADungeonBuilder::TileToLocal(int32 X, int32 Y) const
+void ADungeonBuilder::SeparateRooms(int32 Spacing)
 {
-	const FIntPoint Cell = CurrentRoom.Position + FIntPoint(X, Y);
+	//les salles proches du centre bougent en premier, ca garde le donjon compact
+	Rooms.StableSort([](const FRoom& A, const FRoom& B)
+	{
+		return A.GetCenter().SizeSquared() < B.GetCenter().SizeSquared();
+	});
+
+	//chaque salle est placee a son tour : tant qu'elle touche une salle deja placee,
+	//on la pousse vers l'exterieur sur l'axe ou il faut bouger le moins
+	for (int32 i = 0; i < Rooms.Num(); i++)
+	{
+		FRoom& Room = Rooms[i];
+
+		bool bTouching = true;
+		while (bTouching)
+		{
+			bTouching = false;
+
+			for (int32 j = 0; j < i; j++)
+			{
+				const FRoom& Other = Rooms[j];
+				if (!Room.Overlaps(Other, Spacing))
+				{
+					continue;
+				}
+
+				//toujours vers l'exterieur, sinon deux salles peuvent se renvoyer a l'infini
+				const int32 DirX = Room.GetCenter().X >= 0 ? 1 : -1;
+				const int32 DirY = Room.GetCenter().Y >= 0 ? 1 : -1;
+
+				const int32 PushX = DirX > 0
+					? Other.Position.X + Other.Width + Spacing - Room.Position.X
+					: Room.Position.X + Room.Width + Spacing - Other.Position.X;
+				const int32 PushY = DirY > 0
+					? Other.Position.Y + Other.Height + Spacing - Room.Position.Y
+					: Room.Position.Y + Room.Height + Spacing - Other.Position.Y;
+
+				if (PushX <= PushY)
+				{
+					Room.Position.X += DirX * PushX;
+				}
+				else
+				{
+					Room.Position.Y += DirY * PushY;
+				}
+
+				bTouching = true;
+				break;
+			}
+		}
+	}
+}
+
+void ADungeonBuilder::CenterRooms()
+{
+	if (Rooms.Num() == 0)
+	{
+		return;
+	}
+
+	FIntPoint Min = Rooms[0].Position;
+	FIntPoint Max = Rooms[0].Position;
+	for (const FRoom& Room : Rooms)
+	{
+		Min.X = FMath::Min(Min.X, Room.Position.X);
+		Min.Y = FMath::Min(Min.Y, Room.Position.Y);
+		Max.X = FMath::Max(Max.X, Room.Position.X + Room.Width);
+		Max.Y = FMath::Max(Max.Y, Room.Position.Y + Room.Height);
+	}
+
+	const FIntPoint Offset = (Min + Max) / 2;
+	for (FRoom& Room : Rooms)
+	{
+		Room.Position -= Offset;
+	}
+}
+
+FVector ADungeonBuilder::GridToLocal(FIntPoint Cell) const
+{
 	return FVector(Cell.X * TileSize, Cell.Y * TileSize, 0.f);
 }
 
@@ -114,56 +223,68 @@ void ADungeonBuilder::BuildVisuals()
 {
 	FloorInstances->SetStaticMesh(FloorMesh);
 	WallInstances->SetStaticMesh(WallMesh);
-	DoorInstances->SetStaticMesh(DoorMesh);
 	OrbInstances->SetStaticMesh(OrbMesh);
 
 	FloorInstances->ClearInstances();
 	WallInstances->ClearInstances();
-	DoorInstances->ClearInstances();
 	OrbInstances->ClearInstances();
 
-	// Les formes de base font 100 unites : on les met a l'echelle de TileSize.
+	//les formes de base font 100 unites
 	const float Scale = TileSize / 100.f;
 
-	TArray<FTransform> Floors, Walls, Doors, Orbs;
-
-	for (int32 Y = 0; Y < CurrentRoom.Height; ++Y)
+	for (const FRoom& Room : Rooms)
 	{
-		for (int32 X = 0; X < CurrentRoom.Width; ++X)
+		for (int32 Y = 0; Y < Room.Height; Y++)
 		{
-			const ETileType Type = CurrentRoom.GetTile(X, Y);
-			const FVector Center = TileToLocal(X, Y);
-
-			switch (Type)
+			for (int32 X = 0; X < Room.Width; X++)
 			{
-			case ETileType::Floor:
-				Floors.Add(FTransform(FRotator::ZeroRotator, Center, FVector(Scale, Scale, 1.f)));
-				break;
+				const FVector Location = GridToLocal(Room.Position + FIntPoint(X, Y));
+				const ETileType Type = Room.GetTile(X, Y);
 
-			case ETileType::Wall:
-				// Cube pose sur le sol (pivot au centre du cube).
-				Walls.Add(FTransform(FRotator::ZeroRotator, Center + FVector(0.f, 0.f, TileSize * 0.5f), FVector(Scale)));
-				break;
+				if (Type == ETileType::Wall)
+				{
+					//le pivot du cube est au centre, on le remonte pour qu'il soit pose sur le sol
+					WallInstances->AddInstance(FTransform(FRotator::ZeroRotator, Location + FVector(0.f, 0.f, TileSize / 2.f), FVector(Scale)));
+				}
+				else
+				{
+					FloorInstances->AddInstance(FTransform(FRotator::ZeroRotator, Location, FVector(Scale, Scale, 1.f)));
+				}
 
-			case ETileType::Door:
-				Floors.Add(FTransform(FRotator::ZeroRotator, Center, FVector(Scale, Scale, 1.f)));
-				Doors.Add(FTransform(FRotator::ZeroRotator, Center + FVector(0.f, 0.f, TileSize * 0.25f), FVector(Scale, Scale * 0.2f, Scale * 0.5f)));
-				break;
-
-			case ETileType::Orb:
-				// Un orbe repose sur une case de sol.
-				Floors.Add(FTransform(FRotator::ZeroRotator, Center, FVector(Scale, Scale, 1.f)));
-				Orbs.Add(FTransform(FRotator::ZeroRotator, Center + FVector(0.f, 0.f, TileSize * 0.25f), FVector(Scale * 0.5f)));
-				break;
-
-			default:
-				break;
+				if (Type == ETileType::Orb)
+				{
+					OrbInstances->AddInstance(FTransform(FRotator::ZeroRotator, Location + FVector(0.f, 0.f, TileSize / 4.f), FVector(Scale / 2.f)));
+				}
 			}
 		}
 	}
+}
 
-	FloorInstances->AddInstances(Floors, false, false);
-	WallInstances->AddInstances(Walls, false, false);
-	DoorInstances->AddInstances(Doors, false, false);
-	OrbInstances->AddInstances(Orbs, false, false);
+void ADungeonBuilder::DrawDebugRooms() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	FlushPersistentDebugLines(World);
+	if (!bDrawDebugRooms)
+	{
+		return;
+	}
+
+	for (int32 i = 0; i < Rooms.Num(); i++)
+	{
+		const FRoom& Room = Rooms[i];
+
+		//une couleur differente par salle
+		const FColor Color = FLinearColor::MakeFromHSV8(uint8((i * 67) % 256), 220, 255).ToFColor(true);
+
+		const FVector Size(Room.Width * TileSize, Room.Height * TileSize, TileSize * 1.5f);
+		const FVector Corner = GridToLocal(Room.Position) - FVector(TileSize / 2.f, TileSize / 2.f, 0.f);
+		const FVector Center = GetActorTransform().TransformPosition(Corner + Size / 2.f);
+
+		DrawDebugBox(World, Center, Size / 2.f, GetActorQuat(), Color, true, -1.f, 0, 8.f);
+	}
 }
