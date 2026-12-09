@@ -17,63 +17,84 @@ class DUNGEONGENERATOR_API ADungeonBuilder : public AActor
 public:
 	ADungeonBuilder();
 
-	//meme seed = meme donjon
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
-	int32 Seed = 12345;
+	//meme graine = meme donjon
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon")
+	int32 Graine = 12345;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon")
 	TObjectPtr<UDungeonConfig> Config;
 
-	UPROPERTY(EditAnywhere, Category = "Dungeon")
-	bool bGenerateInEditor = true;
+	UPROPERTY(EditAnywhere, Category = "Donjon")
+	bool bGenererDansEditeur = true;
 
-	UPROPERTY(EditAnywhere, Category = "Dungeon")
-	bool bDrawDebugRooms = true;
+	UPROPERTY(EditAnywhere, Category = "Donjon")
+	bool bAfficherContours = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dungeon|Rendering")
-	float TileSize = 100.f;
+	//en jeu, rejoue l'ecartement des salles avant d'afficher le donjon (juste visuel)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
+	bool bAnimerGeneration = false;
 
-	UPROPERTY(EditAnywhere, Category = "Dungeon|Rendering")
-	TObjectPtr<UStaticMesh> FloorMesh;
+	//temps ou les salles restent empilees au centre
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
+	float DureeEmpilement = 3.f;
 
-	UPROPERTY(EditAnywhere, Category = "Dungeon|Rendering")
-	TObjectPtr<UStaticMesh> WallMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
+	float DureeExplosion = 4.f;
 
-	UPROPERTY(EditAnywhere, Category = "Dungeon|Rendering")
-	TObjectPtr<UStaticMesh> OrbMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Rendu")
+	float TailleCase = 100.f;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
-	TArray<FRoom> Rooms;
+	UPROPERTY(EditAnywhere, Category = "Donjon|Rendu")
+	TObjectPtr<UStaticMesh> MeshSol;
 
-	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Dungeon")
+	UPROPERTY(EditAnywhere, Category = "Donjon|Rendu")
+	TObjectPtr<UStaticMesh> MeshMur;
+
+	UPROPERTY(EditAnywhere, Category = "Donjon|Rendu")
+	TObjectPtr<UStaticMesh> MeshOrbe;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Donjon")
+	TArray<FRoom> Salles;
+
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Donjon")
 	void Generate();
 
-	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Dungeon")
+	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Donjon")
 	void DrawDebugRooms() const;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
 
-	UPROPERTY(VisibleAnywhere, Category = "Dungeon|Components")
-	TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere, Category = "Donjon|Composants")
+	TObjectPtr<USceneComponent> Racine;
 
-	UPROPERTY(VisibleAnywhere, Category = "Dungeon|Components")
-	TObjectPtr<UInstancedStaticMeshComponent> FloorInstances;
+	UPROPERTY(VisibleAnywhere, Category = "Donjon|Composants")
+	TObjectPtr<UInstancedStaticMeshComponent> InstancesSol;
 
-	UPROPERTY(VisibleAnywhere, Category = "Dungeon|Components")
-	TObjectPtr<UInstancedStaticMeshComponent> WallInstances;
+	UPROPERTY(VisibleAnywhere, Category = "Donjon|Composants")
+	TObjectPtr<UInstancedStaticMeshComponent> InstancesMurs;
 
-	UPROPERTY(VisibleAnywhere, Category = "Dungeon|Components")
-	TObjectPtr<UInstancedStaticMeshComponent> OrbInstances;
+	UPROPERTY(VisibleAnywhere, Category = "Donjon|Composants")
+	TObjectPtr<UInstancedStaticMeshComponent> InstancesOrbes;
 
 private:
-	FRandomStream RandomStream;
+	FRandomStream Aleatoire;
 
-	FRoom CreateRoom(int32 Width, int32 Height, int32 NumOrbs);
-	void SeparateRooms(int32 Spacing);
+	//positions de toutes les salles a chaque deplacement, pour l'animation
+	TArray<TArray<FVector2D>> Etapes;
+	float TempsAnim = 0.f;
+
+	FRoom CreateRoom(int32 Largeur, int32 Hauteur, int32 NbOrbes);
+	void ExplodeRooms(TArray<FVector2D>& Positions, int32 Ecart);
 	void CenterRooms();
 	void BuildVisuals();
+	void SaveStep(const TArray<FVector2D>& Positions);
+	void StartAnimation();
+	void StopAnimation();
+	void DrawRoomBox(const FRoom& Salle, FVector2D Position, FColor Couleur, bool bPersistent) const;
+	static FColor GetRoomColor(int32 Index);
 
-	FVector GridToLocal(FIntPoint Cell) const;
+	FVector GridToLocal(FIntPoint Case) const;
 };

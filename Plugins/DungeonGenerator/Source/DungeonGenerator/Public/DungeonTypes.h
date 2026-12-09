@@ -6,11 +6,11 @@
 UENUM(BlueprintType)
 enum class ETileType : uint8
 {
-	Empty,
-	Floor,
-	Wall,
-	Door,
-	Orb
+	Vide,
+	Sol,
+	Mur,
+	Porte,
+	Orbe
 };
 
 USTRUCT(BlueprintType)
@@ -19,47 +19,47 @@ struct DUNGEONGENERATOR_API FRoom
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	int32 Width = 0;
+	int32 Largeur = 0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	int32 Height = 0;
+	int32 Hauteur = 0;
 
 	//coin bas gauche de la salle dans la grille du donjon
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
 	FIntPoint Position = FIntPoint(0, 0);
 
-	//matrice de la salle, la case (X, Y) est a l'index Y * Width + X
+	//matrice de la salle, la case (X, Y) est a l'index Y * Largeur + X
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly)
-	TArray<ETileType> Tiles;
+	TArray<ETileType> Cases;
 
-	void Init(int32 InWidth, int32 InHeight, ETileType Fill)
+	void Init(int32 InLargeur, int32 InHauteur, ETileType Remplissage)
 	{
-		Width = InWidth;
-		Height = InHeight;
-		Tiles.Init(Fill, Width * Height);
+		Largeur = InLargeur;
+		Hauteur = InHauteur;
+		Cases.Init(Remplissage, Largeur * Hauteur);
 	}
 
 	ETileType GetTile(int32 X, int32 Y) const
 	{
-		return Tiles[Y * Width + X];
+		return Cases[Y * Largeur + X];
 	}
 
 	void SetTile(int32 X, int32 Y, ETileType Type)
 	{
-		Tiles[Y * Width + X] = Type;
+		Cases[Y * Largeur + X] = Type;
 	}
 
 	FIntPoint GetCenter() const
 	{
-		return Position + FIntPoint(Width / 2, Height / 2);
+		return Position + FIntPoint(Largeur / 2, Hauteur / 2);
 	}
 
-	//vrai si les deux salles se touchent, en gardant Spacing cases vides entre elles
-	bool Overlaps(const FRoom& Other, int32 Spacing) const
+	//vrai si les deux salles se touchent, en gardant Ecart cases vides entre elles
+	bool Overlaps(const FRoom& Autre, int32 Ecart) const
 	{
-		return Position.X < Other.Position.X + Other.Width + Spacing
-			&& Other.Position.X < Position.X + Width + Spacing
-			&& Position.Y < Other.Position.Y + Other.Height + Spacing
-			&& Other.Position.Y < Position.Y + Height + Spacing;
+		return Position.X < Autre.Position.X + Autre.Largeur + Ecart
+			&& Autre.Position.X < Position.X + Largeur + Ecart
+			&& Position.Y < Autre.Position.Y + Autre.Hauteur + Ecart
+			&& Autre.Position.Y < Position.Y + Hauteur + Ecart;
 	}
 };
