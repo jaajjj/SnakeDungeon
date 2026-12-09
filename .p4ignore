@@ -1,0 +1,28 @@
+# Dossiers generes par Unreal
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# IDE (Rider, Visual Studio, VS Code)
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.VC.db
+*.VC.opendb
+*.suo
+*.sdf
+*.user
+
+# Miroir Git personnel (jamais dans Perforce)
+.git/
+.gitignore
+.gitattributes
+
+# Config locale Perforce
+p4config.txt
+.p4config
