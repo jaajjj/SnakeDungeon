@@ -7,7 +7,21 @@
 
 class UDungeonConfig;
 class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
 class UStaticMesh;
+
+//les etapes de la construction du donjon, dans l'ordre
+UENUM(BlueprintType)
+enum class EPhaseDonjon : uint8
+{
+	Empilement,
+	Explosion,
+	Couloirs,
+	Objets,
+	Jeu
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDonjonPret);
 
 UCLASS(Blueprintable)
 class DUNGEONGENERATOR_API ADungeonBuilder : public AActor
@@ -20,6 +34,10 @@ public:
 	//meme graine = meme donjon
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon")
 	int32 Graine = 12345;
+	
+	//nouvelle graine a chaque play
+	UPROPERTY(EditAnywhere, Category = "Donjon")
+	bool GraineAleatoire = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon")
 	TObjectPtr<UDungeonConfig> Config;
@@ -27,22 +45,35 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Donjon")
 	bool bGenererDansEditeur = true;
 
-	UPROPERTY(EditAnywhere, Category = "Donjon")
-	bool bAfficherContours = true;
-
-	//en jeu, rejoue l'ecartement des salles avant d'afficher le donjon (juste visuel)
+	//en jeu, construit le donjon etape par etape : empilement, explosion, couloirs, objets
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
 	bool bAnimerGeneration = false;
 
-	//temps ou les salles restent empilees au centre
+	//temps entre l'apparition de deux salles
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
-	float DureeEmpilement = 3.f;
+	float DureeEntreSalles = 0.2f;
 
+	//temps ou les salles restent empilees au centre, une fois toutes apparues
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
-	float DureeExplosion = 4.f;
+	float DureeEmpilement = 1.0f;
+
+	//temps entre deux etapes de l'explosion (plus petit = plus rapide)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
+	float DureeEtapeExplosion = 0.03f;
+
+	//pause avant les couloirs, puis avant les objets
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Animation")
+	float DureePause = 1.0f;
+
+	//appele quand le donjon est fini (pour lancer la camera, le serpent...)
+	UPROPERTY(BlueprintAssignable, Category = "Donjon")
+	FOnDonjonPret OnDonjonPret;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Donjon")
+	EPhaseDonjon Phase = EPhaseDonjon::Jeu;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Donjon|Rendu")
-	float TailleCase = 100.f;
+	float TailleCase = 100.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Donjon|Rendu")
 	TObjectPtr<UStaticMesh> MeshSol;
@@ -53,14 +84,37 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Donjon|Rendu")
 	TObjectPtr<UStaticMesh> MeshOrbe;
 
+	//index dans Salles de la salle ou commence le serpent
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Donjon")
+	int32 SalleDepart = 0;
+
+	//index dans Salles de la salle du gardien (avec l'escalier vers l'etage suivant)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Donjon")
+	int32 SalleGardien = 0;
+
+	//centre d'une salle dans le monde (pour placer le serpent, le gardien...)
+	UFUNCTION(BlueprintPure, Category = "Donjon")
+	FVector GetRoomCenter(int32 Index) const;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Donjon")
 	TArray<FRoom> Salles;
+
+	//chaque lien relie deux salles (leurs index dans Salles) par un couloir
+	TArray<TPair<int32, int32>> Liens;
+
+	//tout le donjon dans une seule grande matrice : salles + couloirs
+	FRoom Grille;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Donjon")
 	void Generate();
 
-	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Donjon")
-	void DrawDebugRooms() const;
+	//outil : passe a la graine suivante et regenere, pour tester vite plein de donjons
+	UFUNCTION(CallInEditor, Category = "Donjon")
+	void GraineSuivante();
+
+	//outil : graine au hasard et regenere
+	UFUNCTION(CallInEditor, Category = "Donjon")
+	void GraineAuHasard();
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -79,22 +133,42 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Donjon|Composants")
 	TObjectPtr<UInstancedStaticMeshComponent> InstancesOrbes;
 
+	//au centre de la salle de depart (change le mesh dans le BP)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Donjon|Composants")
+	TObjectPtr<UStaticMeshComponent> MarqueurDepart;
+
+	//au centre de la salle du gardien, l'escalier pour l'instant (change le mesh dans le BP)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Donjon|Composants")
+	TObjectPtr<UStaticMeshComponent> MarqueurGardien;
+
 private:
 	FRandomStream Aleatoire;
 
-	//positions de toutes les salles a chaque deplacement, pour l'animation
-	TArray<TArray<FVector2D>> Etapes;
-	float TempsAnim = 0.f;
+	//position de chaque salle pendant l'explosion (en float)
+	TArray<FVector2D> Positions;
+	float TempsPhase = 0.f;
+	int32 NbSallesVisibles = 0;
+
+	//composants de chaque salle pendant l'explosion (2 par salle : sol et murs)
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> ComposantsSalles;
 
 	FRoom CreateRoom(int32 Largeur, int32 Hauteur, int32 NbOrbes);
-	void ExplodeRooms(TArray<FVector2D>& Positions, int32 Ecart);
-	void CenterRooms();
+	void StartGeneration(bool bAvecAnimation);
+	bool ExplodeStep();
+	void FinishExplosion();
+	void SpawnObjects();
+	void ChooseSpecialRooms();
+	void CreateRoomComponents();
+	void MoveRoomComponents();
+	void ClearRoomComponents();
+	void CreateLinks();
+	void ConnectRooms(int32 A, int32 B, int32 Profondeur);
+	void BuildGrid();
+	void CarveCorridor(int32 A, int32 B);
+	void CarveLine(FIntPoint Debut, FIntPoint Fin);
+	void CarveCell(FIntPoint Case);
 	void BuildVisuals();
-	void SaveStep(const TArray<FVector2D>& Positions);
-	void StartAnimation();
-	void StopAnimation();
-	void DrawRoomBox(const FRoom& Salle, FVector2D Position, FColor Couleur, bool bPersistent) const;
-	static FColor GetRoomColor(int32 Index);
 
 	FVector GridToLocal(FIntPoint Case) const;
 };

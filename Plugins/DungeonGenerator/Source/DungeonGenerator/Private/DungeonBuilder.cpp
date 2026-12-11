@@ -2,21 +2,21 @@
 
 #include "DungeonConfig.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
 
 ADungeonBuilder::ADungeonBuilder()
 {
-	//le tick sert seulement a l'animation, on l'allume quand elle demarre
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
+	//Movable car le donjon est construit pendant le jeu
 	Racine = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-	Racine->SetMobility(EComponentMobility::Static);
+	Racine->SetMobility(EComponentMobility::Movable);
 	SetRootComponent(Racine);
 
-	//un composant par type de case, chaque case = une instance
+	//init des instance des meshs
 	InstancesSol = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FloorInstances"));
 	InstancesMurs = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("WallInstances"));
 	InstancesOrbes = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("OrbInstances"));
@@ -24,16 +24,33 @@ ADungeonBuilder::ADungeonBuilder()
 	for (UInstancedStaticMeshComponent* Composant : { InstancesSol.Get(), InstancesMurs.Get(), InstancesOrbes.Get() })
 	{
 		Composant->SetupAttachment(Racine);
-		Composant->SetMobility(EComponentMobility::Static);
+		Composant->SetMobility(EComponentMobility::Movable);
 	}
 
 	//formes de base du moteur en attendant les vrais assets
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plan(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylindre(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	MeshSol = Plan.Object;
 	MeshMur = Cube.Object;
 	MeshOrbe = Sphere.Object;
+
+	//marqueurs du depart et du gardien : on peut changer leur mesh, taille et hauteur dans le BP
+	MarqueurDepart = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StartMarker"));
+	MarqueurGardien = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GuardianMarker"));
+	MarqueurDepart->SetStaticMesh(Cylindre.Object);
+	MarqueurGardien->SetStaticMesh(Cylindre.Object);
+	MarqueurDepart->SetRelativeLocation(FVector(0.f, 0.f, 5.f));
+	MarqueurDepart->SetRelativeScale3D(FVector(2.f, 2.f, 0.1f));
+	MarqueurGardien->SetRelativeLocation(FVector(0.f, 0.f, 100.f));
+	MarqueurGardien->SetRelativeScale3D(FVector(1.f, 1.f, 2.f));
+	for (UStaticMeshComponent* Marqueur : { MarqueurDepart.Get(), MarqueurGardien.Get() })
+	{
+		Marqueur->SetupAttachment(Racine);
+		Marqueur->SetMobility(EComponentMobility::Movable);
+		Marqueur->SetVisibility(false);
+	}
 }
 
 void ADungeonBuilder::OnConstruction(const FTransform& Transform)
@@ -50,46 +67,95 @@ void ADungeonBuilder::BeginPlay()
 {
 	Super::BeginPlay();
 
-	//l'animation utilise le debug draw, qui n'existe pas en Shipping
-	if (bAnimerGeneration && !UE_BUILD_SHIPPING)
+	if (GraineAleatoire)
 	{
-		StartAnimation();
+		Graine = FMath::Rand();
+		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Yellow, FString::Printf(TEXT("graine : %d"), Graine));
 	}
-	//le donjon genere dans l'editeur est deja sauvegarde avec le niveau
-	else if (Salles.Num() == 0)
+
+	if (bAnimerGeneration)
 	{
-		Generate();
+		//le donjon se build etape par etape ingame
+		StartGeneration(true);
 	}
 	else
 	{
-		DrawDebugRooms();
+		Generate();
 	}
 }
 
 void ADungeonBuilder::Generate()
 {
-	Salles.Empty();
-	Etapes.Empty();
-
+	//sans animation on enchaine toutes les etapes d'un coup
+	StartGeneration(false);
+	//si pas de DA du donjon, on quitte
 	if (!Config)
 	{
-		BuildVisuals();
-		DrawDebugRooms();
 		return;
 	}
 
-	//tout le random part d'ici, donc meme graine = meme donjon
+	//ExplodeStep return trus si au moins 2 salle se chevauche --> On continue l'explosion des salles
+	bool EncoreDesChevauchements = true;
+	while (EncoreDesChevauchements)
+	{
+		EncoreDesChevauchements = ExplodeStep();
+	}
+	
+	FinishExplosion();
+	SpawnObjects();
+
+	Phase = EPhaseDonjon::Jeu;
+	OnDonjonPret.Broadcast();
+}
+
+void ADungeonBuilder::GraineSuivante()
+{
+	Graine++;
+	Generate();
+}
+
+void ADungeonBuilder::GraineAuHasard()
+{
+	Graine = FMath::Rand();
+	Generate();
+}
+
+void ADungeonBuilder::StartGeneration(bool bAvecAnimation)
+{
+	//reset
+	SetActorTickEnabled(false);
+	Salles.Empty();
+	Positions.Empty();
+	Liens.Empty();
+	Grille = FRoom();
+	TempsPhase = 0.f;
+
+	ClearRoomComponents();
+	InstancesSol->ClearInstances();
+	InstancesMurs->ClearInstances();
+	InstancesOrbes->ClearInstances();
+	MarqueurDepart->SetVisibility(false);
+	MarqueurGardien->SetVisibility(false);
+	SalleDepart = 0;
+	SalleGardien = 0;
+
+	//skip la gen si pas de DA
+	if (!Config)
+	{
+		Phase = EPhaseDonjon::Jeu;
+		return;
+	}
+
+	//meme graine = meme donjon
 	Aleatoire.Initialize(Graine);
 
-	//1. des salles de taille aleatoire, empilees pres du centre
-	//pendant l'explosion les positions sont en float, on les cale sur la grille a la fin
-	TArray<FVector2D> Positions;
+	//empilement des salles de taille aleatoire près du centre
 	for (int32 i = 0; i < Config->NombreSalles; i++)
 	{
 		const int32 Largeur = Aleatoire.RandRange(Config->TailleMin.X, Config->TailleMax.X);
 		const int32 Hauteur = Aleatoire.RandRange(Config->TailleMin.Y, Config->TailleMax.Y);
 
-		//point au hasard dans un cercle (la racine evite d'avoir toutes les salles au centre)
+		//point random au centre + RayonApparition
 		const float Angle = Aleatoire.FRandRange(0.f, 2.f * PI);
 		const float Distance = Config->RayonApparition * FMath::Sqrt(Aleatoire.FRand());
 		const FVector2D Centre(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance);
@@ -98,14 +164,83 @@ void ADungeonBuilder::Generate()
 		Positions.Add(Centre - FVector2D(Largeur, Hauteur) / 2.f);
 	}
 
-	//2. explosion : les salles se repoussent toutes en meme temps jusqu'a ne plus se toucher
-	ExplodeRooms(Positions, Config->EcartSalles);
+	Phase = EPhaseDonjon::Empilement;
 
-	//3. on recentre le tout sur l'acteur
-	CenterRooms();
+	if (bAvecAnimation)
+	{
+		CreateRoomComponents();
+		SetActorTickEnabled(true);
+	}
+}
 
-	BuildVisuals();
-	DrawDebugRooms();
+void ADungeonBuilder::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	TempsPhase += DeltaTime;
+
+	switch (Phase)
+	{
+	case EPhaseDonjon::Empilement:
+		//les salles apparaissent une par une
+		if (NbSallesVisibles < Salles.Num())
+		{
+			if (TempsPhase >= DureeEntreSalles)
+			{
+				ComposantsSalles[2 * NbSallesVisibles]->SetVisibility(true);
+				ComposantsSalles[2 * NbSallesVisibles + 1]->SetVisibility(true);
+				NbSallesVisibles++;
+				TempsPhase = 0.0f;
+			}
+		}
+		//puis on attend un peu avant l'explosion
+		else if (TempsPhase >= DureeEmpilement)
+		{
+			//passe à l'étape Explosion
+			Phase = EPhaseDonjon::Explosion;
+			TempsPhase = 0.0f;
+		}
+		break;
+
+	case EPhaseDonjon::Explosion:
+		if (TempsPhase >= DureeEtapeExplosion)
+		{
+			TempsPhase = 0.0f;
+			//si les salles bougent encore, on les dépacent
+			if (ExplodeStep())
+			{
+				MoveRoomComponents();
+			}
+			else
+			{
+				FinishExplosion();
+				Phase = EPhaseDonjon::Couloirs;
+			}
+		}
+		break;
+
+	case EPhaseDonjon::Couloirs:
+		if (TempsPhase >= DureePause)
+		{
+			SpawnObjects();
+			Phase = EPhaseDonjon::Objets;
+			TempsPhase = 0.0f;
+		}
+		break;
+
+	case EPhaseDonjon::Objets:
+		if (TempsPhase >= DureePause)
+		{
+			//fini : plus besoin du tick
+			Phase = EPhaseDonjon::Jeu;
+			SetActorTickEnabled(false);
+			OnDonjonPret.Broadcast();
+		}
+		break;
+
+	default:
+		break;
+	}
 }
 
 FRoom ADungeonBuilder::CreateRoom(int32 Largeur, int32 Hauteur, int32 NbOrbes)
@@ -113,19 +248,20 @@ FRoom ADungeonBuilder::CreateRoom(int32 Largeur, int32 Hauteur, int32 NbOrbes)
 	FRoom Salle;
 	Salle.Init(Largeur, Hauteur, ETileType::Sol);
 
-	//murs sur le contour
+	//murs sur le contour X
 	for (int32 X = 0; X < Largeur; X++)
 	{
 		Salle.SetTile(X, 0, ETileType::Mur);
 		Salle.SetTile(X, Hauteur - 1, ETileType::Mur);
 	}
+	//murs sur le contour Y
 	for (int32 Y = 0; Y < Hauteur; Y++)
 	{
 		Salle.SetTile(0, Y, ETileType::Mur);
 		Salle.SetTile(Largeur - 1, Y, ETileType::Mur);
 	}
 
-	//on liste les cases de sol pour ne jamais mettre deux orbes au meme endroit
+	//on liste les cases de sol pour jamais mettre deux orbes au meme endroit
 	TArray<FIntPoint> CasesLibres;
 	for (int32 Y = 1; Y < Hauteur - 1; Y++)
 	{
@@ -145,10 +281,10 @@ FRoom ADungeonBuilder::CreateRoom(int32 Largeur, int32 Hauteur, int32 NbOrbes)
 	return Salle;
 }
 
-void ADungeonBuilder::ExplodeRooms(TArray<FVector2D>& Positions, int32 Ecart)
+bool ADungeonBuilder::ExplodeStep()
 {
 	//une case de marge en plus : en arrondissant a la fin chaque salle bouge de 0.5 case max
-	const float Marge = Ecart + 1.f;
+	const float Marge = Config->EcartSalles + 1.0f;
 	const float Pas = 0.5f;
 
 	auto GetCenter = [&](int32 i)
@@ -156,76 +292,270 @@ void ADungeonBuilder::ExplodeRooms(TArray<FVector2D>& Positions, int32 Ecart)
 		return Positions[i] + FVector2D(Salles[i].Largeur, Salles[i].Hauteur) / 2.f;
 	};
 
-	auto SeTouchent = [&](int32 i, int32 j)
+	//verifie si deux salles se chevauchent (avec marge)
+    auto SeTouchent = [&](int32 i, int32 j)
+    {
+        const FRoom& A = Salles[i];
+        const FRoom& B = Salles[j];
+    
+        //une salle est completement a gauche ou a droite de l'autre
+        if (Positions[i].X >= Positions[j].X + B.Largeur + Marge) return false;
+        if (Positions[j].X >= Positions[i].X + A.Largeur + Marge) return false;
+    
+        //une salle est completement au dessus ou en dessous de l'autre
+        if (Positions[i].Y >= Positions[j].Y + B.Hauteur + Marge) return false;
+        if (Positions[j].Y >= Positions[i].Y + A.Hauteur + Marge) return false;
+    
+        return true;
+    };
+
+	//on calcule tous les deplacements avant de bouger, pour que tout le monde bouge en meme temps
+	TArray<FVector2D> Deplacements;
+	Deplacements.Init(FVector2D::ZeroVector, Salles.Num());
+	bool bSeTouchent = false;
+
+	for (int32 i = 0; i < Salles.Num(); i++)
 	{
-		const FRoom& A = Salles[i];
-		const FRoom& B = Salles[j];
-		return Positions[i].X < Positions[j].X + B.Largeur + Marge && Positions[j].X < Positions[i].X + A.Largeur + Marge
-			&& Positions[i].Y < Positions[j].Y + B.Hauteur + Marge && Positions[j].Y < Positions[i].Y + A.Hauteur + Marge;
-	};
-
-	SaveStep(Positions);
-
-	//securite au cas ou ca ne se stabilise jamais
-	for (int32 Iteration = 0; Iteration < 5000; Iteration++)
-	{
-		//on calcule tous les deplacements avant de bouger, pour que tout le monde bouge en meme temps
-		TArray<FVector2D> Deplacements;
-		Deplacements.Init(FVector2D::ZeroVector, Salles.Num());
-		bool bSeTouchent = false;
-
-		for (int32 i = 0; i < Salles.Num(); i++)
+		for (int32 j = i + 1; j < Salles.Num(); j++)
 		{
-			for (int32 j = i + 1; j < Salles.Num(); j++)
+			if (!SeTouchent(i, j))
 			{
-				if (!SeTouchent(i, j))
-				{
-					continue;
-				}
-
-				//chaque salle s'eloigne du centre de l'autre
-				FVector2D Direction = GetCenter(j) - GetCenter(i);
-				if (Direction.IsNearlyZero())
-				{
-					//deux salles pile au meme endroit : une direction qui depend de l'index
-					Direction = FVector2D(FMath::Cos(float(j)), FMath::Sin(float(j)));
-				}
-				Direction.Normalize();
-
-				Deplacements[i] -= Direction * Pas;
-				Deplacements[j] += Direction * Pas;
-				bSeTouchent = true;
+				continue;
 			}
-		}
 
-		if (!bSeTouchent)
-		{
-			break;
-		}
+			//chaque salle s'eloigne du centre de l'autre
+			FVector2D Direction = GetCenter(j) - GetCenter(i);
+			if (Direction.IsNearlyZero())
+			{
+				//deux salles pile au meme endroit : une direction qui depend de l'index
+				Direction = FVector2D(FMath::Cos(float(j)), FMath::Sin(float(j)));
+			}
+			Direction.Normalize();
 
-		for (int32 i = 0; i < Salles.Num(); i++)
-		{
-			Positions[i] += Deplacements[i];
+			Deplacements[i] -= Direction * Pas;
+			Deplacements[j] += Direction * Pas;
+			bSeTouchent = true;
 		}
-		SaveStep(Positions);
 	}
 
+	for (int32 i = 0; i < Salles.Num(); i++)
+	{
+		Positions[i] += Deplacements[i];
+	}
+
+	return bSeTouchent;
+}
+
+void ADungeonBuilder::FinishExplosion()
+{
 	//on cale tout sur la grille
 	for (int32 i = 0; i < Salles.Num(); i++)
 	{
 		Salles[i].Position = FIntPoint(FMath::RoundToInt(Positions[i].X), FMath::RoundToInt(Positions[i].Y));
-		Positions[i] = FVector2D(Salles[i].Position);
 	}
-	SaveStep(Positions);
+
+	//les salles animees sont remplacees par la grande grille
+	ClearRoomComponents();
+
+	//on choisit quelles salles relier (et on ajoute les salles intermediaires)
+	CreateLinks();
+
+	ChooseSpecialRooms();
+
+	//on met tout dans une grande matrice et on creuse les couloirs
+	BuildGrid();
+
+	BuildVisuals();
 }
 
-void ADungeonBuilder::CenterRooms()
+void ADungeonBuilder::CreateRoomComponents()
+{
+	//toutes les salles sont cachees au debut, le Tick les montre une par une
+	NbSallesVisibles = 0;
+
+	//pendant l'explosion chaque salle a ses propres composants (sol + murs)
+	//pour la bouger on deplace juste le composant, sans toucher aux instances
+	for (const FRoom& Salle : Salles)
+	{
+		UInstancedStaticMeshComponent* Sol = NewObject<UInstancedStaticMeshComponent>(this);
+		UInstancedStaticMeshComponent* Mur = NewObject<UInstancedStaticMeshComponent>(this);
+		Sol->SetStaticMesh(MeshSol);
+		Mur->SetStaticMesh(MeshMur);
+
+		const float Echelle = TailleCase / 100.f;
+		TArray<FTransform> Sols;
+		TArray<FTransform> Murs;
+		for (int32 Y = 0; Y < Salle.Hauteur; Y++)
+		{
+			for (int32 X = 0; X < Salle.Largeur; X++)
+			{
+				const FVector Emplacement = GridToLocal(FIntPoint(X, Y));
+				if (Salle.GetTile(X, Y) == ETileType::Mur)
+				{
+					Murs.Add(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 2.f), FVector(Echelle)));
+				}
+				else
+				{
+					//les orbes arrivent plus tard, ici juste du sol
+					Sols.Add(FTransform(FRotator::ZeroRotator, Emplacement, FVector(Echelle, Echelle, 1.f)));
+				}
+			}
+		}
+		Sol->AddInstances(Sols, false);
+		Mur->AddInstances(Murs, false);
+
+		for (UInstancedStaticMeshComponent* Composant : { Sol, Mur })
+		{
+			Composant->SetupAttachment(Racine);
+			Composant->SetVisibility(false);
+			Composant->RegisterComponent();
+			ComposantsSalles.Add(Composant);
+		}
+	}
+
+	MoveRoomComponents();
+}
+
+void ADungeonBuilder::MoveRoomComponents()
+{
+	//On déplace le sol puis le murs
+	for (int32 i = 0; i < Salles.Num(); i++)
+	{
+		const FVector Emplacement(Positions[i].X * TailleCase, Positions[i].Y * TailleCase, 0.f);
+		ComposantsSalles[2 * i]->SetRelativeLocation(Emplacement); //sol
+		ComposantsSalles[2 * i + 1]->SetRelativeLocation(Emplacement); //mur
+	}
+}
+
+void ADungeonBuilder::ClearRoomComponents()
+{
+	for (UInstancedStaticMeshComponent* Composant : ComposantsSalles)
+	{
+		if (Composant)
+		{
+			Composant->DestroyComponent();
+		}
+	}
+	ComposantsSalles.Empty();
+}
+
+void ADungeonBuilder::CreateLinks()
+{
+	const int32 NbSalles = Salles.Num();
+	if (NbSalles < 2)
+	{
+		return;
+	}
+
+	//arbre couvrant : on part de la salle 0 et on ajoute a chaque fois la salle la plus proche de l'arbre
+	//comme ca toutes les salles sont reliees, avec les couloirs les plus courts possible
+	TArray<TPair<int32, int32>> Arbre;
+	TArray<bool> DansArbre;
+	DansArbre.Init(false, NbSalles);
+	DansArbre[0] = true;
+
+	for (int32 n = 1; n < NbSalles; n++)
+	{
+		int32 MeilleurA = -1;
+		int32 MeilleurB = -1;
+		int32 MeilleureDistance = MAX_int32;
+
+		for (int32 A = 0; A < NbSalles; A++)
+		{
+			for (int32 B = 0; B < NbSalles; B++)
+			{
+				if (!DansArbre[A] || DansArbre[B])
+				{
+					continue;
+				}
+
+				const int32 Distance = Salles[A].DistanceTo(Salles[B]);
+				if (Distance < MeilleureDistance)
+				{
+					MeilleureDistance = Distance;
+					MeilleurA = A;
+					MeilleurB = B;
+				}
+			}
+		}
+
+		DansArbre[MeilleurB] = true;
+		Arbre.Add(TPair<int32, int32>(MeilleurA, MeilleurB));
+	}
+
+	//boucles : on ajoute quelques liens en plus, les plus courts qui ne sont pas deja dans l'arbre
+	//sans ca chaque branche de l'arbre finit en cul-de-sac
+	TArray<TPair<int32, int32>> Autres;
+	for (int32 A = 0; A < NbSalles; A++)
+	{
+		for (int32 B = A + 1; B < NbSalles; B++)
+		{
+			if (!Arbre.Contains(TPair<int32, int32>(A, B)) && !Arbre.Contains(TPair<int32, int32>(B, A)))
+			{
+				Autres.Add(TPair<int32, int32>(A, B));
+			}
+		}
+	}
+
+	Autres.StableSort([this](const TPair<int32, int32>& L1, const TPair<int32, int32>& L2)
+	{
+		return Salles[L1.Key].DistanceTo(Salles[L1.Value]) < Salles[L2.Key].DistanceTo(Salles[L2.Value]);
+	});
+
+	const int32 NbBoucles = FMath::RoundToInt(Arbre.Num() * Config->PourcentageBoucles / 100.f);
+	for (int32 i = 0; i < NbBoucles && i < Autres.Num(); i++)
+	{
+		Arbre.Add(Autres[i]);
+	}
+
+	for (const TPair<int32, int32>& Lien : Arbre)
+	{
+		ConnectRooms(Lien.Key, Lien.Value, 0);
+	}
+}
+
+void ADungeonBuilder::ConnectRooms(int32 A, int32 B, int32 Profondeur)
+{
+	//assez proche : un simple couloir (Profondeur evite de couper a l'infini)
+	if (Salles[A].DistanceTo(Salles[B]) <= Config->LongueurMaxCouloir || Profondeur >= 3)
+	{
+		Liens.Add(TPair<int32, int32>(A, B));
+		return;
+	}
+
+	//trop loin : une petite salle aleatoire au milieu, +2 pour les murs
+	const int32 Largeur = Aleatoire.RandRange(Config->TailleMinIntermediaire.X, Config->TailleMaxIntermediaire.X) + 2;
+	const int32 Hauteur = Aleatoire.RandRange(Config->TailleMinIntermediaire.Y, Config->TailleMaxIntermediaire.Y) + 2;
+	const int32 NbOrbes = Aleatoire.FRand() < Config->ChanceOrbeIntermediaire ? 1 : 0;
+
+	FRoom Milieu = CreateRoom(Largeur, Hauteur, NbOrbes);
+	const FIntPoint Centre = (Salles[A].GetCenter() + Salles[B].GetCenter()) / 2;
+	Milieu.Position = Centre - FIntPoint(Largeur / 2, Hauteur / 2);
+
+	//si elle tombe sur une autre salle, tant pis, on garde le long couloir
+	for (const FRoom& Salle : Salles)
+	{
+		if (Milieu.Overlaps(Salle, 1))
+		{
+			Liens.Add(TPair<int32, int32>(A, B));
+			return;
+		}
+	}
+
+	//si c'est encore trop loin des deux cotes, ConnectRooms en rajoutera une autre
+	const int32 M = Salles.Add(Milieu);
+	ConnectRooms(A, M, Profondeur + 1);
+	ConnectRooms(M, B, Profondeur + 1);
+}
+
+void ADungeonBuilder::BuildGrid()
 {
 	if (Salles.Num() == 0)
 	{
 		return;
 	}
 
+	//taille de la grille : toutes les salles + une marge pour les murs des couloirs
 	FIntPoint Min = Salles[0].Position;
 	FIntPoint Max = Salles[0].Position;
 	for (const FRoom& Salle : Salles)
@@ -236,18 +566,104 @@ void ADungeonBuilder::CenterRooms()
 		Max.Y = FMath::Max(Max.Y, Salle.Position.Y + Salle.Hauteur);
 	}
 
-	const FIntPoint Decalage = (Min + Max) / 2;
-	for (FRoom& Salle : Salles)
+	const int32 Marge = Config->LargeurCouloir / 2 + 3;
+	Grille.Init(Max.X - Min.X + 2 * Marge, Max.Y - Min.Y + 2 * Marge, ETileType::Vide);
+	Grille.Position = Min - FIntPoint(Marge, Marge);
+
+	//on recopie la matrice de chaque salle dans la grande grille
+	for (const FRoom& Salle : Salles)
 	{
-		Salle.Position -= Decalage;
+		for (int32 Y = 0; Y < Salle.Hauteur; Y++)
+		{
+			for (int32 X = 0; X < Salle.Largeur; X++)
+			{
+				//on ne recopie que le sol : les murs sont recalcules a la fin autour de tout le sol
+				const ETileType Type = Salle.GetTile(X, Y);
+				if (Type != ETileType::Mur)
+				{
+					const FIntPoint Case = Salle.Position + FIntPoint(X, Y) - Grille.Position;
+					Grille.SetTile(Case.X, Case.Y, Type);
+				}
+			}
+		}
 	}
 
-	//les etapes de l'animation doivent finir au meme endroit
-	for (TArray<FVector2D>& Etape : Etapes)
+	//un couloir pour chaque lien
+	for (const TPair<int32, int32>& Lien : Liens)
 	{
-		for (FVector2D& Position : Etape)
+		CarveCorridor(Lien.Key, Lien.Value);
+	}
+
+	//murs : une case vide qui touche du sol (meme en diagonale) devient un mur
+	//comme ca il n'y a jamais de trou dans les murs, ni de mur au milieu du sol
+	TArray<FIntPoint> NouveauxMurs;
+	for (int32 Y = 0; Y < Grille.Hauteur; Y++)
+	{
+		for (int32 X = 0; X < Grille.Largeur; X++)
 		{
-			Position -= FVector2D(Decalage);
+			if (Grille.GetTile(X, Y) != ETileType::Vide)
+			{
+				continue;
+			}
+
+			for (int32 DY = -1; DY <= 1; DY++)
+			{
+				for (int32 DX = -1; DX <= 1; DX++)
+				{
+					if (Grille.IsInside(X + DX, Y + DY) && Grille.GetTile(X + DX, Y + DY) != ETileType::Vide && Grille.GetTile(X + DX, Y + DY) != ETileType::Mur)
+					{
+						NouveauxMurs.AddUnique(FIntPoint(X, Y));
+					}
+				}
+			}
+		}
+	}
+
+	for (const FIntPoint& Case : NouveauxMurs)
+	{
+		Grille.SetTile(Case.X, Case.Y, ETileType::Mur);
+	}
+}
+
+void ADungeonBuilder::CarveCorridor(int32 A, int32 B)
+{
+	//couloir en L du centre de A au centre de B, le sens du coude est tire au hasard
+	//si le couloir passe dans une autre salle, ce n'est pas grave : il s'ouvre dedans
+	const FIntPoint Depart = Salles[A].GetCenter();
+	const FIntPoint Arrivee = Salles[B].GetCenter();
+	const FIntPoint Coude = Aleatoire.FRand() < 0.5f ? FIntPoint(Arrivee.X, Depart.Y) : FIntPoint(Depart.X, Arrivee.Y);
+
+	CarveLine(Depart, Coude);
+	CarveLine(Coude, Arrivee);
+}
+
+void ADungeonBuilder::CarveLine(FIntPoint Debut, FIntPoint Fin)
+{
+	const FIntPoint Pas(FMath::Sign(Fin.X - Debut.X), FMath::Sign(Fin.Y - Debut.Y));
+	FIntPoint Case = Debut;
+	CarveCell(Case);
+	while (Case != Fin)
+	{
+		Case += Pas;
+		CarveCell(Case);
+	}
+}
+
+void ADungeonBuilder::CarveCell(FIntPoint Case)
+{
+	//on met du sol sur un carre de LargeurCouloir cases autour de la case
+	const int32 Debut = -(Config->LargeurCouloir / 2);
+	const int32 Fin = Debut + Config->LargeurCouloir - 1;
+
+	for (int32 DY = Debut; DY <= Fin; DY++)
+	{
+		for (int32 DX = Debut; DX <= Fin; DX++)
+		{
+			const FIntPoint Locale = Case + FIntPoint(DX, DY) - Grille.Position;
+			if (Grille.IsInside(Locale.X, Locale.Y) && Grille.GetTile(Locale.X, Locale.Y) == ETileType::Vide)
+			{
+				Grille.SetTile(Locale.X, Locale.Y, ETileType::Sol);
+			}
 		}
 	}
 }
@@ -261,140 +677,141 @@ void ADungeonBuilder::BuildVisuals()
 {
 	InstancesSol->SetStaticMesh(MeshSol);
 	InstancesMurs->SetStaticMesh(MeshMur);
-	InstancesOrbes->SetStaticMesh(MeshOrbe);
-
 	InstancesSol->ClearInstances();
 	InstancesMurs->ClearInstances();
-	InstancesOrbes->ClearInstances();
 
 	//les formes de base font 100 unites
 	const float Echelle = TailleCase / 100.f;
 
-	for (const FRoom& Salle : Salles)
+	//on remplit des tableaux puis on ajoute tout d'un coup, c'est plus rapide qu'une instance a la fois
+	TArray<FTransform> Sols;
+	TArray<FTransform> Murs;
+
+	for (int32 Y = 0; Y < Grille.Hauteur; Y++)
 	{
-		for (int32 Y = 0; Y < Salle.Hauteur; Y++)
+		for (int32 X = 0; X < Grille.Largeur; X++)
 		{
-			for (int32 X = 0; X < Salle.Largeur; X++)
+			const FVector Emplacement = GridToLocal(Grille.Position + FIntPoint(X, Y));
+			const ETileType Type = Grille.GetTile(X, Y);
+
+			if (Type == ETileType::Mur)
 			{
-				const FVector Emplacement = GridToLocal(Salle.Position + FIntPoint(X, Y));
-				const ETileType Type = Salle.GetTile(X, Y);
-
-				if (Type == ETileType::Mur)
-				{
-					//le pivot du cube est au centre, on le remonte pour qu'il soit pose sur le sol
-					InstancesMurs->AddInstance(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 2.f), FVector(Echelle)));
-				}
-				else
-				{
-					InstancesSol->AddInstance(FTransform(FRotator::ZeroRotator, Emplacement, FVector(Echelle, Echelle, 1.f)));
-				}
-
-				if (Type == ETileType::Orbe)
-				{
-					InstancesOrbes->AddInstance(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 4.f), FVector(Echelle / 2.f)));
-				}
+				//le pivot du cube est au centre, on le remonte pour qu'il soit pose sur le sol
+				Murs.Add(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 2.f), FVector(Echelle)));
 			}
+			else if (Type != ETileType::Vide)
+			{
+				//sol et orbe ont tous les deux du sol dessous
+				Sols.Add(FTransform(FRotator::ZeroRotator, Emplacement, FVector(Echelle, Echelle, 1.f)));
+			}
+		}
+	}
+
+	InstancesSol->AddInstances(Sols, false);
+	InstancesMurs->AddInstances(Murs, false);
+}
+
+void ADungeonBuilder::SpawnObjects()
+{
+	InstancesOrbes->SetStaticMesh(MeshOrbe);
+	InstancesOrbes->ClearInstances();
+
+	const float Echelle = TailleCase / 100.f;
+	TArray<FTransform> Orbes;
+
+	for (int32 Y = 0; Y < Grille.Hauteur; Y++)
+	{
+		for (int32 X = 0; X < Grille.Largeur; X++)
+		{
+			if (Grille.GetTile(X, Y) == ETileType::Orbe)
+			{
+				const FVector Emplacement = GridToLocal(Grille.Position + FIntPoint(X, Y));
+				Orbes.Add(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 4.f), FVector(Echelle / 2.f)));
+			}
+		}
+	}
+
+	InstancesOrbes->AddInstances(Orbes, false);
+
+	if (Salles.Num() == 0)
+	{
+		return;
+	}
+
+	//on place les marqueurs au centre de leur salle (la hauteur reglee dans le BP est gardee)
+	MarqueurDepart->SetRelativeLocation(GridToLocal(Salles[SalleDepart].GetCenter()) + FVector(0.f, 0.f, MarqueurDepart->GetRelativeLocation().Z));
+	MarqueurGardien->SetRelativeLocation(GridToLocal(Salles[SalleGardien].GetCenter()) + FVector(0.f, 0.f, MarqueurGardien->GetRelativeLocation().Z));
+	MarqueurDepart->SetVisibility(true);
+	MarqueurGardien->SetVisibility(true);
+
+	//plus tard : props et monstres
+}
+
+void ADungeonBuilder::ChooseSpecialRooms()
+{
+	//depart : la premiere salle
+	//gardien : la salle la plus loin du depart en nombre de couloirs (parcours en largeur sur les liens)
+	SalleDepart = 0;
+	SalleGardien = 0;
+	if (Salles.Num() == 0)
+	{
+		return;
+	}
+
+	TArray<int32> Distances;
+	Distances.Init(-1, Salles.Num());
+	Distances[SalleDepart] = 0;
+	TArray<int32> File = { SalleDepart };
+
+	for (int32 i = 0; i < File.Num(); i++)
+	{
+		const int32 Salle = File[i];
+		for (const TPair<int32, int32>& Lien : Liens)
+		{
+			//le lien marche dans les deux sens
+			int32 Voisine = -1;
+			if (Lien.Key == Salle)
+			{
+				Voisine = Lien.Value;
+			}
+			else if (Lien.Value == Salle)
+			{
+				Voisine = Lien.Key;
+			}
+
+			if (Voisine != -1 && Distances[Voisine] == -1)
+			{
+				Distances[Voisine] = Distances[Salle] + 1;
+				File.Add(Voisine);
+			}
+		}
+	}
+
+	//on ne prend pas les petites salles intermediaires (ajoutees apres les NombreSalles premieres)
+	SalleGardien = SalleDepart;
+	for (int32 i = 0; i < FMath::Min(Config->NombreSalles, Salles.Num()); i++)
+	{
+		if (Distances[i] > Distances[SalleGardien])
+		{
+			SalleGardien = i;
+		}
+	}
+
+	//pas d'orbe dans la salle de depart
+	for (ETileType& Case : Salles[SalleDepart].Cases)
+	{
+		if (Case == ETileType::Orbe)
+		{
+			Case = ETileType::Sol;
 		}
 	}
 }
 
-void ADungeonBuilder::DrawDebugRooms() const
+FVector ADungeonBuilder::GetRoomCenter(int32 Index) const
 {
-	UWorld* Monde = GetWorld();
-	if (!Monde)
+	if (!Salles.IsValidIndex(Index))
 	{
-		return;
+		return GetActorLocation();
 	}
-
-	FlushPersistentDebugLines(Monde);
-	if (!bAfficherContours)
-	{
-		return;
-	}
-
-	for (int32 i = 0; i < Salles.Num(); i++)
-	{
-		DrawRoomBox(Salles[i], FVector2D(Salles[i].Position), GetRoomColor(i), true);
-	}
-}
-
-FColor ADungeonBuilder::GetRoomColor(int32 Index)
-{
-	//une couleur differente par salle
-	return FLinearColor::MakeFromHSV8(uint8((Index * 67) % 256), 220, 255).ToFColor(true);
-}
-
-void ADungeonBuilder::DrawRoomBox(const FRoom& Salle, FVector2D Position, FColor Couleur, bool bPersistent) const
-{
-	//Position en cases, mais pas forcement entiere pendant l'animation
-	const FVector Taille(Salle.Largeur * TailleCase, Salle.Hauteur * TailleCase, TailleCase * 1.5f);
-	const FVector Coin(Position.X * TailleCase - TailleCase / 2.f, Position.Y * TailleCase - TailleCase / 2.f, 0.f);
-	const FVector Centre = GetActorTransform().TransformPosition(Coin + Taille / 2.f);
-
-	DrawDebugBox(GetWorld(), Centre, Taille / 2.f, GetActorQuat(), Couleur, bPersistent, -1.f, 0, 8.f);
-}
-
-void ADungeonBuilder::SaveStep(const TArray<FVector2D>& Positions)
-{
-	if (bAnimerGeneration)
-	{
-		Etapes.Add(Positions);
-	}
-}
-
-void ADungeonBuilder::StartAnimation()
-{
-	//les etapes ne sont pas sauvegardees avec le niveau, on regenere (meme graine = meme donjon)
-	Generate();
-	if (Etapes.Num() == 0)
-	{
-		return;
-	}
-
-	//on cache le donjon pendant l'animation
-	FlushPersistentDebugLines(GetWorld());
-	InstancesSol->SetVisibility(false);
-	InstancesMurs->SetVisibility(false);
-	InstancesOrbes->SetVisibility(false);
-
-	TempsAnim = 0.f;
-	SetActorTickEnabled(true);
-}
-
-void ADungeonBuilder::StopAnimation()
-{
-	SetActorTickEnabled(false);
-	Etapes.Empty();
-
-	InstancesSol->SetVisibility(true);
-	InstancesMurs->SetVisibility(true);
-	InstancesOrbes->SetVisibility(true);
-	DrawDebugRooms();
-}
-
-void ADungeonBuilder::Tick(float DeltaTime)
-{
-	Super::Tick(DeltaTime);
-
-	TempsAnim += DeltaTime;
-
-	//0 pendant que les salles sont empilees, puis de 0 a 1 pendant l'ecartement
-	const float Alpha = FMath::Clamp((TempsAnim - DureeEmpilement) / FMath::Max(DureeExplosion, 0.1f), 0.f, 1.f);
-	if (Alpha >= 1.f)
-	{
-		StopAnimation();
-		return;
-	}
-
-	//on avance dans les etapes et on interpole entre deux etapes pour que ce soit fluide
-	const float EtapeFloat = FMath::InterpEaseOut(0.f, 1.f, Alpha, 2.f) * (Etapes.Num() - 1);
-	const int32 EtapeA = FMath::FloorToInt(EtapeFloat);
-	const int32 EtapeB = FMath::Min(EtapeA + 1, Etapes.Num() - 1);
-	const float Melange = EtapeFloat - EtapeA;
-
-	for (int32 i = 0; i < Salles.Num(); i++)
-	{
-		const FVector2D Position = FMath::Lerp(Etapes[EtapeA][i], Etapes[EtapeB][i], Melange);
-		DrawRoomBox(Salles[i], Position, GetRoomColor(i), false);
-	}
+	return GetActorTransform().TransformPosition(GridToLocal(Salles[Index].GetCenter()));
 }
