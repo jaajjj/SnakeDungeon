@@ -32,8 +32,7 @@ void ASnakeGameMode::BeginPlay()
 		return;
 	}
 
-	//on cache les orbes du donjon, on met des pommes a la place
-	Builder->MeshOrbe = nullptr;
+	//le donjon donne les cases Orbe, on y met des pommes
 	Builder->OnDonjonPret.AddDynamic(this, &ASnakeGameMode::PreparerEtage);
 	Builder->LancerGeneration();
 }
@@ -53,17 +52,6 @@ void ASnakeGameMode::PreparerEtage()
 	if (!Builder || Builder->Salles.Num() == 0)
 	{
 		return;
-	}
-
-	//on cache les marqueurs du donjon (le cylindre cachait la statue)
-	TArray<UStaticMeshComponent*> Composants;
-	Builder->GetComponents(Composants);
-	for (UStaticMeshComponent* Comp : Composants)
-	{
-		if (Comp->GetFName() == TEXT("StartMarker") || Comp->GetFName() == TEXT("GuardianMarker"))
-		{
-			Comp->SetVisibility(false);
-		}
 	}
 
 	//serpent dans la salle de depart
@@ -186,8 +174,7 @@ FVector ASnakeGameMode::CaseVersMonde(FIntPoint Case) const
 		return FVector::ZeroVector;
 	}
 
-	//meme calcul que GridToLocal du builder
-	return Builder->GetActorTransform().TransformPosition(FVector(Case.X, Case.Y, 0.f) * Builder->TailleCase);
+	return Builder->GridToWorld(Case);
 }
 
 void ASnakeGameMode::EtageSuivant()

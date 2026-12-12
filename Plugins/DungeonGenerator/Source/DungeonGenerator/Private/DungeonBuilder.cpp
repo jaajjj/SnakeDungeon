@@ -4,7 +4,6 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
-#include "UObject/ConstructorHelpers.h"
 
 ADungeonBuilder::ADungeonBuilder()
 {
@@ -19,37 +18,11 @@ ADungeonBuilder::ADungeonBuilder()
 	//init des instance des meshs
 	InstancesSol = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FloorInstances"));
 	InstancesMurs = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("WallInstances"));
-	InstancesOrbes = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("OrbInstances"));
 
-	for (UInstancedStaticMeshComponent* Composant : { InstancesSol.Get(), InstancesMurs.Get(), InstancesOrbes.Get() })
+	for (UInstancedStaticMeshComponent* Composant : { InstancesSol.Get(), InstancesMurs.Get() })
 	{
 		Composant->SetupAttachment(Racine);
 		Composant->SetMobility(EComponentMobility::Movable);
-	}
-
-	//formes de base du moteur en attendant les vrais assets
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plan(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylindre(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	MeshSol = Plan.Object;
-	MeshMur = Cube.Object;
-	MeshOrbe = Sphere.Object;
-
-	//marqueurs du depart et du gardien : on peut changer leur mesh, taille et hauteur dans le BP
-	MarqueurDepart = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StartMarker"));
-	MarqueurGardien = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GuardianMarker"));
-	MarqueurDepart->SetStaticMesh(Cylindre.Object);
-	MarqueurGardien->SetStaticMesh(Cylindre.Object);
-	MarqueurDepart->SetRelativeLocation(FVector(0.f, 0.f, 5.f));
-	MarqueurDepart->SetRelativeScale3D(FVector(2.f, 2.f, 0.1f));
-	MarqueurGardien->SetRelativeLocation(FVector(0.f, 0.f, 100.f));
-	MarqueurGardien->SetRelativeScale3D(FVector(1.f, 1.f, 2.f));
-	for (UStaticMeshComponent* Marqueur : { MarqueurDepart.Get(), MarqueurGardien.Get() })
-	{
-		Marqueur->SetupAttachment(Racine);
-		Marqueur->SetMobility(EComponentMobility::Movable);
-		Marqueur->SetVisibility(false);
 	}
 }
 
@@ -67,11 +40,9 @@ void ADungeonBuilder::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (GraineAleatoire)
-	{
-		Graine = FMath::Rand();
-		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Yellow, FString::Printf(TEXT("graine : %d"), Graine));
-	}
+	//nouvelle graine a chaque partie, affichee pour pouvoir rejouer un donjon (la mettre dans Graine dans l'editeur)
+	Graine = FMath::Rand();
+	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Yellow, FString::Printf(TEXT("graine : %d"), Graine));
 
 	LancerGeneration();
 }
@@ -107,7 +78,6 @@ void ADungeonBuilder::Generate()
 	}
 	
 	FinishExplosion();
-	SpawnObjects();
 
 	Phase = EPhaseDonjon::Jeu;
 	OnDonjonPret.Broadcast();
@@ -138,9 +108,6 @@ void ADungeonBuilder::StartGeneration(bool bAvecAnimation)
 	ClearRoomComponents();
 	InstancesSol->ClearInstances();
 	InstancesMurs->ClearInstances();
-	InstancesOrbes->ClearInstances();
-	MarqueurDepart->SetVisibility(false);
-	MarqueurGardien->SetVisibility(false);
 	SalleDepart = 0;
 	SalleGardien = 0;
 
@@ -192,8 +159,8 @@ void ADungeonBuilder::Tick(float DeltaTime)
 		{
 			if (TempsPhase >= DureeEntreSalles)
 			{
-				ComposantsSalles[2 * NbSallesVisibles]->SetVisibility(true);
-				ComposantsSalles[2 * NbSallesVisibles + 1]->SetVisibility(true);
+				SolsSalles[NbSallesVisibles]->SetVisibility(true);
+				MursSalles[NbSallesVisibles]->SetVisibility(true);
 				NbSallesVisibles++;
 				TempsPhase = 0.0f;
 			}
@@ -219,21 +186,13 @@ void ADungeonBuilder::Tick(float DeltaTime)
 			else
 			{
 				FinishExplosion();
-				Phase = EPhaseDonjon::Couloirs;
+				Phase = EPhaseDonjon::Fin;
 			}
 		}
 		break;
 
-	case EPhaseDonjon::Couloirs:
-		if (TempsPhase >= DureePause)
-		{
-			SpawnObjects();
-			Phase = EPhaseDonjon::Objets;
-			TempsPhase = 0.0f;
-		}
-		break;
-
-	case EPhaseDonjon::Objets:
+	case EPhaseDonjon::Fin:
+		//petite pause sur le donjon fini avant de lancer le jeu
 		if (TempsPhase >= DureePause)
 		{
 			//fini : plus besoin du tick
@@ -387,24 +346,10 @@ void ADungeonBuilder::CreateRoomComponents()
 		Sol->SetStaticMesh(MeshSol);
 		Mur->SetStaticMesh(MeshMur);
 
+		//cases placees par rapport au coin de la salle, le composant entier bouge ensuite
 		TArray<FTransform> Sols;
 		TArray<FTransform> Murs;
-		for (int32 Y = 0; Y < Salle.Hauteur; Y++)
-		{
-			for (int32 X = 0; X < Salle.Largeur; X++)
-			{
-				const FVector Emplacement = GridToLocal(FIntPoint(X, Y));
-				if (Salle.GetTile(X, Y) == ETileType::Mur)
-				{
-					Murs.Add(GetTileTransform(MeshMur, Emplacement, true, IsVerticalWall(Salle, X, Y)));
-				}
-				else
-				{
-					//les orbes arrivent plus tard, ici juste du sol
-					Sols.Add(GetTileTransform(MeshSol, Emplacement, false, false));
-				}
-			}
-		}
+		AddTileTransforms(Salle, FIntPoint(0, 0), Sols, Murs);
 		Sol->AddInstances(Sols, false);
 		Mur->AddInstances(Murs, false);
 
@@ -413,8 +358,9 @@ void ADungeonBuilder::CreateRoomComponents()
 			Composant->SetupAttachment(Racine);
 			Composant->SetVisibility(false);
 			Composant->RegisterComponent();
-			ComposantsSalles.Add(Composant);
 		}
+		SolsSalles.Add(Sol);
+		MursSalles.Add(Mur);
 	}
 
 	MoveRoomComponents();
@@ -422,25 +368,24 @@ void ADungeonBuilder::CreateRoomComponents()
 
 void ADungeonBuilder::MoveRoomComponents()
 {
-	//On déplace le sol puis le murs
+	//on deplace le sol et les murs de chaque salle
 	for (int32 i = 0; i < Salles.Num(); i++)
 	{
 		const FVector Emplacement(Positions[i].X * TailleCase, Positions[i].Y * TailleCase, 0.f);
-		ComposantsSalles[2 * i]->SetRelativeLocation(Emplacement); //sol
-		ComposantsSalles[2 * i + 1]->SetRelativeLocation(Emplacement); //mur
+		SolsSalles[i]->SetRelativeLocation(Emplacement);
+		MursSalles[i]->SetRelativeLocation(Emplacement);
 	}
 }
 
 void ADungeonBuilder::ClearRoomComponents()
 {
-	for (UInstancedStaticMeshComponent* Composant : ComposantsSalles)
+	for (int32 i = 0; i < SolsSalles.Num(); i++)
 	{
-		if (Composant)
-		{
-			Composant->DestroyComponent();
-		}
+		SolsSalles[i]->DestroyComponent();
+		MursSalles[i]->DestroyComponent();
 	}
-	ComposantsSalles.Empty();
+	SolsSalles.Empty();
+	MursSalles.Empty();
 }
 
 void ADungeonBuilder::CreateLinks()
@@ -600,7 +545,7 @@ void ADungeonBuilder::BuildGrid()
 
 	//murs : une case vide qui touche du sol (meme en diagonale) devient un mur
 	//comme ca il n'y a jamais de trou dans les murs, ni de mur au milieu du sol
-	TArray<FIntPoint> NouveauxMurs;
+	//on peut poser le mur tout de suite : on ne cherche que du sol autour, pas des murs
 	for (int32 Y = 0; Y < Grille.Hauteur; Y++)
 	{
 		for (int32 X = 0; X < Grille.Largeur; X++)
@@ -616,16 +561,11 @@ void ADungeonBuilder::BuildGrid()
 				{
 					if (Grille.IsInside(X + DX, Y + DY) && Grille.GetTile(X + DX, Y + DY) != ETileType::Vide && Grille.GetTile(X + DX, Y + DY) != ETileType::Mur)
 					{
-						NouveauxMurs.AddUnique(FIntPoint(X, Y));
+						Grille.SetTile(X, Y, ETileType::Mur);
 					}
 				}
 			}
 		}
-	}
-
-	for (const FIntPoint& Case : NouveauxMurs)
-	{
-		Grille.SetTile(Case.X, Case.Y, ETileType::Mur);
 	}
 }
 
@@ -708,6 +648,28 @@ bool ADungeonBuilder::IsVerticalWall(const FRoom& Matrice, int32 X, int32 Y) con
 	return bVertical && !bHorizontal;
 }
 
+void ADungeonBuilder::AddTileTransforms(const FRoom& Matrice, FIntPoint Origine, TArray<FTransform>& Sols, TArray<FTransform>& Murs) const
+{
+	//un mur sur chaque case Mur, du sol sur les autres (sol et orbe), rien sur le vide
+	for (int32 Y = 0; Y < Matrice.Hauteur; Y++)
+	{
+		for (int32 X = 0; X < Matrice.Largeur; X++)
+		{
+			const FVector Emplacement = GridToLocal(Origine + FIntPoint(X, Y));
+			const ETileType Type = Matrice.GetTile(X, Y);
+
+			if (Type == ETileType::Mur)
+			{
+				Murs.Add(GetTileTransform(MeshMur, Emplacement, true, IsVerticalWall(Matrice, X, Y)));
+			}
+			else if (Type != ETileType::Vide)
+			{
+				Sols.Add(GetTileTransform(MeshSol, Emplacement, false, false));
+			}
+		}
+	}
+}
+
 void ADungeonBuilder::BuildVisuals()
 {
 	InstancesSol->SetStaticMesh(MeshSol);
@@ -719,113 +681,22 @@ void ADungeonBuilder::BuildVisuals()
 	TArray<FTransform> Sols;
 	TArray<FTransform> Murs;
 
-	for (int32 Y = 0; Y < Grille.Hauteur; Y++)
-	{
-		for (int32 X = 0; X < Grille.Largeur; X++)
-		{
-			const FVector Emplacement = GridToLocal(Grille.Position + FIntPoint(X, Y));
-			const ETileType Type = Grille.GetTile(X, Y);
-
-			if (Type == ETileType::Mur)
-			{
-				Murs.Add(GetTileTransform(MeshMur, Emplacement, true, IsVerticalWall(Grille, X, Y)));
-			}
-			else if (Type != ETileType::Vide)
-			{
-				//sol et orbe ont tous les deux du sol dessous
-				Sols.Add(GetTileTransform(MeshSol, Emplacement, false, false));
-			}
-		}
-	}
+	AddTileTransforms(Grille, Grille.Position, Sols, Murs);
 
 	InstancesSol->AddInstances(Sols, false);
 	InstancesMurs->AddInstances(Murs, false);
 }
 
-void ADungeonBuilder::SpawnObjects()
-{
-	InstancesOrbes->SetStaticMesh(MeshOrbe);
-	InstancesOrbes->ClearInstances();
-
-	const float Echelle = TailleCase / 100.f;
-	TArray<FTransform> Orbes;
-
-	for (int32 Y = 0; Y < Grille.Hauteur; Y++)
-	{
-		for (int32 X = 0; X < Grille.Largeur; X++)
-		{
-			if (Grille.GetTile(X, Y) == ETileType::Orbe)
-			{
-				const FVector Emplacement = GridToLocal(Grille.Position + FIntPoint(X, Y));
-				Orbes.Add(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 4.f), FVector(Echelle / 2.f)));
-			}
-		}
-	}
-
-	InstancesOrbes->AddInstances(Orbes, false);
-
-	if (Salles.Num() == 0)
-	{
-		return;
-	}
-
-	//on place les marqueurs au centre de leur salle (la hauteur reglee dans le BP est gardee)
-	MarqueurDepart->SetRelativeLocation(GridToLocal(Salles[SalleDepart].GetCenter()) + FVector(0.f, 0.f, MarqueurDepart->GetRelativeLocation().Z));
-	MarqueurGardien->SetRelativeLocation(GridToLocal(Salles[SalleGardien].GetCenter()) + FVector(0.f, 0.f, MarqueurGardien->GetRelativeLocation().Z));
-	MarqueurDepart->SetVisibility(true);
-	MarqueurGardien->SetVisibility(true);
-
-	//plus tard : props et monstres
-}
-
 void ADungeonBuilder::ChooseSpecialRooms()
 {
-	//depart : la premiere salle
-	//gardien : la salle la plus loin du depart en nombre de couloirs (parcours en largeur sur les liens)
+	//depart : la premiere salle, gardien : une autre grande salle au hasard
+	//(les petites salles intermediaires sont ajoutees apres les NombreSalles premieres)
+	const int32 NbGrandesSalles = FMath::Min(Config->NombreSalles, Salles.Num());
 	SalleDepart = 0;
-	SalleGardien = 0;
+	SalleGardien = NbGrandesSalles > 1 ? Aleatoire.RandRange(1, NbGrandesSalles - 1) : 0;
 	if (Salles.Num() == 0)
 	{
 		return;
-	}
-
-	TArray<int32> Distances;
-	Distances.Init(-1, Salles.Num());
-	Distances[SalleDepart] = 0;
-	TArray<int32> File = { SalleDepart };
-
-	for (int32 i = 0; i < File.Num(); i++)
-	{
-		const int32 Salle = File[i];
-		for (const TPair<int32, int32>& Lien : Liens)
-		{
-			//le lien marche dans les deux sens
-			int32 Voisine = -1;
-			if (Lien.Key == Salle)
-			{
-				Voisine = Lien.Value;
-			}
-			else if (Lien.Value == Salle)
-			{
-				Voisine = Lien.Key;
-			}
-
-			if (Voisine != -1 && Distances[Voisine] == -1)
-			{
-				Distances[Voisine] = Distances[Salle] + 1;
-				File.Add(Voisine);
-			}
-		}
-	}
-
-	//on ne prend pas les petites salles intermediaires (ajoutees apres les NombreSalles premieres)
-	SalleGardien = SalleDepart;
-	for (int32 i = 0; i < FMath::Min(Config->NombreSalles, Salles.Num()); i++)
-	{
-		if (Distances[i] > Distances[SalleGardien])
-		{
-			SalleGardien = i;
-		}
 	}
 
 	//pas d'orbe dans la salle de depart
@@ -838,11 +709,7 @@ void ADungeonBuilder::ChooseSpecialRooms()
 	}
 }
 
-FVector ADungeonBuilder::GetRoomCenter(int32 Index) const
+FVector ADungeonBuilder::GridToWorld(FIntPoint Case) const
 {
-	if (!Salles.IsValidIndex(Index))
-	{
-		return GetActorLocation();
-	}
-	return GetActorTransform().TransformPosition(GridToLocal(Salles[Index].GetCenter()));
+	return GetActorTransform().TransformPosition(GridToLocal(Case));
 }
