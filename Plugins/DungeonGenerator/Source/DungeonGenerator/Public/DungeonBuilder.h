@@ -169,6 +169,8 @@ private:
 	void CarveLine(FIntPoint Debut, FIntPoint Fin);
 	void CarveCell(FIntPoint Case);
 	void BuildVisuals();
+	FTransform GetTileTransform(UStaticMesh* Mesh, FVector Emplacement, bool bMur, bool bVertical) const;
+	bool IsVerticalWall(const FRoom& Matrice, int32 X, int32 Y) const;
 
 	FVector GridToLocal(FIntPoint Case) const;
 };

@@ -382,7 +382,6 @@ void ADungeonBuilder::CreateRoomComponents()
 		Sol->SetStaticMesh(MeshSol);
 		Mur->SetStaticMesh(MeshMur);
 
-		const float Echelle = TailleCase / 100.f;
 		TArray<FTransform> Sols;
 		TArray<FTransform> Murs;
 		for (int32 Y = 0; Y < Salle.Hauteur; Y++)
@@ -392,12 +391,12 @@ void ADungeonBuilder::CreateRoomComponents()
 				const FVector Emplacement = GridToLocal(FIntPoint(X, Y));
 				if (Salle.GetTile(X, Y) == ETileType::Mur)
 				{
-					Murs.Add(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 2.f), FVector(Echelle)));
+					Murs.Add(GetTileTransform(MeshMur, Emplacement, true, IsVerticalWall(Salle, X, Y)));
 				}
 				else
 				{
 					//les orbes arrivent plus tard, ici juste du sol
-					Sols.Add(FTransform(FRotator::ZeroRotator, Emplacement, FVector(Echelle, Echelle, 1.f)));
+					Sols.Add(GetTileTransform(MeshSol, Emplacement, false, false));
 				}
 			}
 		}
@@ -673,15 +672,43 @@ FVector ADungeonBuilder::GridToLocal(FIntPoint Case) const
 	return FVector(Case.X * TailleCase, Case.Y * TailleCase, 0.f);
 }
 
+FTransform ADungeonBuilder::GetTileTransform(UStaticMesh* Mesh, FVector Emplacement, bool bMur, bool bVertical) const
+{
+	//on adapte n'importe quel mesh a une case : on lit sa taille et on l'etire pour qu'il fasse TailleCase
+	//comme ca la taille de l'import ne compte pas (cube du moteur, mesh d'un pack...)
+	const FBox Boite = Mesh ? Mesh->GetBoundingBox() : FBox(FVector(-50.f), FVector(50.f));
+	const FVector Taille = Boite.GetSize().ComponentMax(FVector(1.f));
+
+	//un mur de pack est long dans un sens : on le tourne pour qu'il suive la direction du mur
+	const bool bMeshLongEnY = Taille.Y > Taille.X;
+	const FRotator Rotation(0.f, bVertical != bMeshLongEnY ? 90.f : 0.f, 0.f);
+
+	//le mur fait un cube de TailleCase, le sol garde son epaisseur
+	const float EchelleX = TailleCase / Taille.X;
+	const FVector Echelle(EchelleX, TailleCase / Taille.Y, bMur ? TailleCase / Taille.Z : EchelleX);
+
+	//centre du mesh au centre de la case, le mur pose sur le sol et le sol juste en dessous de 0
+	FVector Decalage = -Boite.GetCenter() * Echelle;
+	Decalage.Z = bMur ? -Boite.Min.Z * Echelle.Z : -Boite.Max.Z * Echelle.Z;
+
+	return FTransform(Rotation, Emplacement + Rotation.RotateVector(Decalage), Echelle);
+}
+
+bool ADungeonBuilder::IsVerticalWall(const FRoom& Matrice, int32 X, int32 Y) const
+{
+	//vertical = le mur continue en haut ou en bas, mais pas a gauche ni a droite
+	auto EstMur = [&Matrice](int32 PX, int32 PY) { return Matrice.IsInside(PX, PY) && Matrice.GetTile(PX, PY) == ETileType::Mur; };
+	const bool bHorizontal = EstMur(X - 1, Y) || EstMur(X + 1, Y);
+	const bool bVertical = EstMur(X, Y - 1) || EstMur(X, Y + 1);
+	return bVertical && !bHorizontal;
+}
+
 void ADungeonBuilder::BuildVisuals()
 {
 	InstancesSol->SetStaticMesh(MeshSol);
 	InstancesMurs->SetStaticMesh(MeshMur);
 	InstancesSol->ClearInstances();
 	InstancesMurs->ClearInstances();
-
-	//les formes de base font 100 unites
-	const float Echelle = TailleCase / 100.f;
 
 	//on remplit des tableaux puis on ajoute tout d'un coup, c'est plus rapide qu'une instance a la fois
 	TArray<FTransform> Sols;
@@ -696,13 +723,12 @@ void ADungeonBuilder::BuildVisuals()
 
 			if (Type == ETileType::Mur)
 			{
-				//le pivot du cube est au centre, on le remonte pour qu'il soit pose sur le sol
-				Murs.Add(FTransform(FRotator::ZeroRotator, Emplacement + FVector(0.f, 0.f, TailleCase / 2.f), FVector(Echelle)));
+				Murs.Add(GetTileTransform(MeshMur, Emplacement, true, IsVerticalWall(Grille, X, Y)));
 			}
 			else if (Type != ETileType::Vide)
 			{
 				//sol et orbe ont tous les deux du sol dessous
-				Sols.Add(FTransform(FRotator::ZeroRotator, Emplacement, FVector(Echelle, Echelle, 1.f)));
+				Sols.Add(GetTileTransform(MeshSol, Emplacement, false, false));
 			}
 		}
 	}
