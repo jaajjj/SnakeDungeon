@@ -73,6 +73,11 @@ void ADungeonBuilder::BeginPlay()
 		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Yellow, FString::Printf(TEXT("graine : %d"), Graine));
 	}
 
+	LancerGeneration();
+}
+
+void ADungeonBuilder::LancerGeneration()
+{
 	if (bAnimerGeneration)
 	{
 		//le donjon se build etape par etape ingame

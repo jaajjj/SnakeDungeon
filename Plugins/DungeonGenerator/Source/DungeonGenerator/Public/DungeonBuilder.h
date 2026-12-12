@@ -108,6 +108,11 @@ public:
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Donjon")
 	void Generate();
 
+	//en jeu : genere avec l'animation si bAnimerGeneration est coche, sinon d'un coup
+	//OnDonjonPret est appele a la fin dans les deux cas
+	UFUNCTION(BlueprintCallable, Category = "Donjon")
+	void LancerGeneration();
+
 	//outil : passe a la graine suivante et regenere, pour tester vite plein de donjons
 	UFUNCTION(CallInEditor, Category = "Donjon")
 	void GraineSuivante();
