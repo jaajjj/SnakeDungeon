@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/media/snake_generation.gif" width="520" alt="Génération du donjon" />
+<img src="docs/media/snake_gameplay.gif" width="640" alt="Le serpent mange des pommes dans le donjon" />
 
 # Snake Dungeon
 
@@ -70,9 +70,20 @@ Une statue garde l'escalier de chaque étage. Il faut être très long pour la b
 
 Comme dans tout bon Snake, un mur ou sa propre queue mettent fin à la partie.
 
+<div align="center">
+<img src="docs/media/snake_gardien.gif" width="560" alt="Le serpent atteint la statue du gardien et descend à l'étage suivant" />
+</div>
+
 ## La génération
 
 Le donjon se construit sous les yeux du joueur, en cinq étapes.
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/media/snake_generation.gif" width="100%" alt="Les étapes de la génération" /><br><sub>Les étapes, vues de haut</sub></td>
+<td width="50%" align="center"><img src="docs/media/snake_generation_jeu.gif" width="100%" alt="La génération dans le jeu" /><br><sub>La même chose en jeu, au début d'un étage</sub></td>
+</tr>
+</table>
 
 | Étape | Ce qui se passe |
 |:-:|---|
