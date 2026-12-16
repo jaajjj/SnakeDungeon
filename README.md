@@ -141,5 +141,5 @@ Le jeu sera bientôt disponible sur itch.io.
 <br>
 
 <div align="center">
-<sub>Réalisé en binôme avec Brewen<br>Sami Hajadi | UQAC 2026</sub>
+<sub>Réalisé en binôme avec Brewen Chausse<br>Sami Hajadi | UQAC 2026</sub>
 </div>
