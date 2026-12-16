@@ -11,7 +11,7 @@
 <img src="https://img.shields.io/badge/Génération_procédurale-6B0011?style=flat-square" alt="Génération procédurale" />
 <img src="https://img.shields.io/badge/UQAC-2026-B06070?style=flat-square" alt="UQAC 2026" />
 
-[Le projet](#le-projet) &nbsp;|&nbsp; [Le jeu](#le-jeu) &nbsp;|&nbsp; [La génération](#la-génération) &nbsp;|&nbsp; [Sous le capot](#sous-le-capot) &nbsp;|&nbsp; [Jouer](#jouer)
+[Le projet](#le-projet) &nbsp;|&nbsp; [Le jeu](#le-jeu) &nbsp;|&nbsp; [La génération](#la-génération) &nbsp;|&nbsp; [Jouer](#jouer)
 
 </div>
 
@@ -94,45 +94,6 @@ Le donjon se construit sous les yeux du joueur, en cinq étapes.
 | **5. Placement** | Le jeu choisit la salle de départ et celle du gardien, puis place les pommes et les monstres. |
 
 Tout dépend d'une graine : la même graine donne toujours le même donjon. Les réglages (nombre et taille des salles, largeur des couloirs, pourcentage de boucles…) sont regroupés dans un Data Asset, `UDungeonConfig`.
-
-## Sous le capot
-
-<details>
-<summary><b>Le plugin DungeonGenerator</b></summary>
-<br>
-
-- `ADungeonBuilder` construit tout le donjon dans une grille (`Sol`, `Mur`, `Orbe`, `Vide`) et l'affiche avec des Instanced Static Meshes, ce qui garde un rendu fluide même avec des milliers de cases.
-- Deux boutons dans l'éditeur, *Graine suivante* et *Graine au hasard*, permettent de tester des dizaines de donjons en quelques secondes.
-- Le delegate `OnDonjonPret` prévient le jeu quand la construction est finie.
-
-</details>
-
-<details>
-<summary><b>Le jeu</b></summary>
-<br>
-
-- `ASnakePawn` avance case par case sur la grille, et son corps est affiché en instances.
-- `ASnakeGameMode` gère les étages, place les pommes, les monstres et le gardien, et ajuste la difficulté selon l'étage.
-
-</details>
-
-<details>
-<summary><b>Contrôles</b></summary>
-<br>
-
-| Action | Touches |
-|---|---|
-| Diriger le serpent | `ZQSD`, `WASD` ou les flèches |
-
-</details>
-
-<details>
-<summary><b>Stack technique</b></summary>
-<br>
-
-Unreal Engine 5.8 | C++ et Blueprints | Plugin runtime | Data Assets | Git LFS et Perforce
-
-</details>
 
 ## Jouer
 
