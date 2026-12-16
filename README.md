@@ -11,7 +11,7 @@
 <img src="https://img.shields.io/badge/Génération_procédurale-6B0011?style=flat-square" alt="Génération procédurale" />
 <img src="https://img.shields.io/badge/UQAC-2026-B06070?style=flat-square" alt="UQAC 2026" />
 
-[Le projet](#le-projet) &nbsp;·&nbsp; [Le jeu](#le-jeu) &nbsp;·&nbsp; [La génération](#la-génération) &nbsp;·&nbsp; [Sous le capot](#sous-le-capot) &nbsp;·&nbsp; [Jouer](#jouer)
+[Le projet](#le-projet) &nbsp;|&nbsp; [Le jeu](#le-jeu) &nbsp;|&nbsp; [La génération](#la-génération) &nbsp;|&nbsp; [Sous le capot](#sous-le-capot) &nbsp;|&nbsp; [Jouer](#jouer)
 
 </div>
 
@@ -119,7 +119,7 @@ Tout dépend d'une graine : la même graine donne toujours le même donjon. Les 
 <summary><b>Stack technique</b></summary>
 <br>
 
-Unreal Engine 5.8 · C++ et Blueprints · Plugin runtime · Data Assets · Git LFS et Perforce
+Unreal Engine 5.8 | C++ et Blueprints | Plugin runtime | Data Assets | Git LFS et Perforce
 
 </details>
 
@@ -130,5 +130,5 @@ Le jeu sera bientôt disponible sur itch.io.
 <br>
 
 <div align="center">
-<sub>Sami Hajadi · UQAC 2026</sub>
+<sub>Réalisé en binôme avec Brewen<br>Sami Hajadi | UQAC 2026</sub>
 </div>
