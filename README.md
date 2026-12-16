@@ -17,7 +17,7 @@
 
 ## Contexte du Projet
 
-**Snake Dungeon** est un projet réalisé sous **Unreal Engine 5** en **C++**.
+**Snake Dungeon** est un projet réalisé sous **Unreal Engine 5** en **C++** à l'**UQAC**.
 
 🎯 **Objectif du projet :** faire un **dungeon crawler façon Snake**, avec une **génération aléatoire de donjon** maison, développée comme un **plugin Unreal réutilisable** (`DungeonGenerator`).
 
@@ -40,6 +40,12 @@ Comme dans un vrai Snake, se mordre la queue ou foncer dans un mur, c'est la fin
 
 C'est le cœur du projet. Le donjon se construit **sous vos yeux**, en plusieurs étapes animées :
 
+<p align="center">
+  <img src="docs/media/snake_generation.gif" width="520" alt="Étapes de la génération du donjon" />
+  <br>
+  <i>Empilement, explosion, arbre couvrant puis boucles (en pointillés)</i>
+</p>
+
 1. 📦 **Empilement** : des salles de tailles aléatoires apparaissent les unes sur les autres au centre de la carte.
 2. 💥 **Explosion** : les salles se repoussent jusqu'à ne plus se chevaucher.
 3. 🌳 **Connexion** : un **arbre couvrant** relie toutes les salles, en partant de la plus proche à chaque fois. Quelques **liens supplémentaires** créent des **boucles**, pour éviter que chaque branche finisse en cul-de-sac.
@@ -47,12 +53,6 @@ C'est le cœur du projet. Le donjon se construit **sous vos yeux**, en plusieurs
 5. 🏁 **Salles spéciales** : le jeu choisit la **salle de départ** et la **salle du gardien**, puis place les pommes et les monstres.
 
 Le tout est piloté par une **graine (seed)** : la même graine donne toujours le même donjon. Les réglages (nombre et taille des salles, largeur des couloirs, % de boucles…) sont dans un **Data Asset** `UDungeonConfig`.
-
----
-
-## Aperçu
-
-<!-- Ajouter ici des captures d'écran ou un GIF de la génération et du jeu -->
 
 ---
 
