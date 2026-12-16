@@ -1,87 +1,134 @@
-<h1 align="center">🐍 Snake Dungeon</h1>
+<div align="center">
 
-<!-- Logo / bannière : remplacer par une image du jeu -->
+<img src="docs/media/snake_generation.gif" width="520" alt="Génération du donjon" />
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Unreal_Engine_5-0E1128?style=for-the-badge&logo=unrealengine&logoColor=white" alt="Unreal Engine 5" />
-  <img src="https://img.shields.io/badge/C++-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++" />
-  <img src="https://img.shields.io/badge/Génération_procédurale-6A0DAD?style=for-the-badge" alt="Génération procédurale" />
-  <img src="https://img.shields.io/badge/itch.io-Bientôt-FA5C5C?style=for-the-badge&logo=itchdotio&logoColor=white" alt="itch.io" />
-</p>
+# Snake Dungeon
 
-<p align="center">
-  <em>Un dungeon crawler où vous êtes le serpent. Grandissez, dévorez, descendez.</em>
-</p>
+**Un dungeon crawler où vous êtes le serpent. Chaque étage est un donjon généré à la volée.**
 
----
+<img src="https://img.shields.io/badge/Unreal_Engine-5.8-6B0011?style=flat-square&logo=unrealengine&logoColor=white" alt="Unreal Engine 5.8" />
+<img src="https://img.shields.io/badge/C++-6B0011?style=flat-square&logo=cplusplus&logoColor=white" alt="C++" />
+<img src="https://img.shields.io/badge/Génération_procédurale-6B0011?style=flat-square" alt="Génération procédurale" />
+<img src="https://img.shields.io/badge/UQAC-2026-B06070?style=flat-square" alt="UQAC 2026" />
 
-## Contexte du Projet
+[Le projet](#le-projet) &nbsp;·&nbsp; [Le jeu](#le-jeu) &nbsp;·&nbsp; [La génération](#la-génération) &nbsp;·&nbsp; [Sous le capot](#sous-le-capot) &nbsp;·&nbsp; [Jouer](#jouer)
 
-**Snake Dungeon** est un projet réalisé sous **Unreal Engine 5** en **C++** à l'**UQAC**.
+</div>
 
-🎯 **Objectif du projet :** faire un **dungeon crawler façon Snake**, avec une **génération aléatoire de donjon** maison, développée comme un **plugin Unreal réutilisable** (`DungeonGenerator`).
+<br>
 
----
+## Le projet
 
-## Le Concept
+<table>
+<tr>
+<td width="50%" valign="top">
 
-Vous êtes un serpent qui avance case par case dans un donjon généré aléatoirement.
+**Objectif**
 
-- 🍎 **Mangez des pommes** pour allonger votre corps.
-- 👾 **Affrontez les monstres** : chacun affiche une **longueur requise**. Si vous êtes assez long, vous le dévorez, sinon vous mourez ! Certains vous font **grandir**, d'autres vous **rétrécissent**.
-- 🗿 **Battez le gardien** : la statue de l'étage garde l'escalier vers l'étage suivant. Il faut être très long pour la vaincre.
-- ⬇️ **Descendez** : chaque nouvel étage est un nouveau donjon, avec des ennemis plus exigeants.
+Faire un dungeon crawler en mode Snake, avec un générateur de donjon fait maison.
 
-Comme dans un vrai Snake, se mordre la queue ou foncer dans un mur, c'est la fin de la partie.
+</td>
+<td width="50%" valign="top">
 
----
+**L'approche**
 
-## La Génération de Donjon
+Le générateur est un plugin Unreal indépendant du jeu (`DungeonGenerator`). Il est réutilisable dans un autre projet, et la construction du donjon est animée en direct.
 
-C'est le cœur du projet. Le donjon se construit **sous vos yeux**, en plusieurs étapes animées :
+</td>
+</tr>
+</table>
 
-<p align="center">
-  <img src="docs/media/snake_generation.gif" width="520" alt="Étapes de la génération du donjon" />
-  <br>
-  <i>Empilement, explosion, arbre couvrant puis boucles (en pointillés)</i>
-</p>
+## Le jeu
 
-1. 📦 **Empilement** : des salles de tailles aléatoires apparaissent les unes sur les autres au centre de la carte.
-2. 💥 **Explosion** : les salles se repoussent jusqu'à ne plus se chevaucher.
-3. 🌳 **Connexion** : un **arbre couvrant** relie toutes les salles, en partant de la plus proche à chaque fois. Quelques **liens supplémentaires** créent des **boucles**, pour éviter que chaque branche finisse en cul-de-sac.
-4. 🚪 **Couloirs** : les couloirs sont creusés entre les salles. Si deux salles sont trop éloignées, une **petite salle intermédiaire** est ajoutée entre elles.
-5. 🏁 **Salles spéciales** : le jeu choisit la **salle de départ** et la **salle du gardien**, puis place les pommes et les monstres.
+On contrôle un serpent qui avance case par case dans le donjon. Le but de chaque étage : devenir assez long pour vaincre le gardien et descendre.
 
-Le tout est piloté par une **graine (seed)** : la même graine donne toujours le même donjon. Les réglages (nombre et taille des salles, largeur des couloirs, % de boucles…) sont dans un **Data Asset** `UDungeonConfig`.
+<table>
+<tr>
+<td width="33%" valign="top">
 
----
+**Les pommes**
 
-## Contrôles
+Chaque pomme ajoute un segment au serpent.
+
+</td>
+<td width="33%" valign="top">
+
+**Les monstres**
+
+Chaque monstre affiche une longueur requise. Assez long, on le dévore. Trop court, c'est la mort. Certains font grandir, d'autres rétrécir.
+
+</td>
+<td width="33%" valign="top">
+
+**Le gardien**
+
+Une statue garde l'escalier de chaque étage. Il faut être très long pour la battre, et les étages suivants sont plus exigeants.
+
+</td>
+</tr>
+</table>
+
+Comme dans tout bon Snake, un mur ou sa propre queue mettent fin à la partie.
+
+## La génération
+
+Le donjon se construit sous les yeux du joueur, en cinq étapes.
+
+| Étape | Ce qui se passe |
+|:-:|---|
+| **1. Empilement** | Des salles de tailles aléatoires apparaissent les unes sur les autres au centre. |
+| **2. Explosion** | Les salles se repoussent jusqu'à ne plus se chevaucher. |
+| **3. Connexion** | Un arbre couvrant relie toutes les salles, puis quelques liens en plus créent des boucles pour éviter les culs-de-sac. |
+| **4. Couloirs** | Les couloirs sont creusés. Si deux salles sont trop éloignées, une petite salle intermédiaire est ajoutée entre elles. |
+| **5. Placement** | Le jeu choisit la salle de départ et celle du gardien, puis place les pommes et les monstres. |
+
+Tout dépend d'une graine : la même graine donne toujours le même donjon. Les réglages (nombre et taille des salles, largeur des couloirs, pourcentage de boucles…) sont regroupés dans un Data Asset, `UDungeonConfig`.
+
+## Sous le capot
+
+<details>
+<summary><b>Le plugin DungeonGenerator</b></summary>
+<br>
+
+- `ADungeonBuilder` construit tout le donjon dans une grille (`Sol`, `Mur`, `Orbe`, `Vide`) et l'affiche avec des Instanced Static Meshes, ce qui garde un rendu fluide même avec des milliers de cases.
+- Deux boutons dans l'éditeur, *Graine suivante* et *Graine au hasard*, permettent de tester des dizaines de donjons en quelques secondes.
+- Le delegate `OnDonjonPret` prévient le jeu quand la construction est finie.
+
+</details>
+
+<details>
+<summary><b>Le jeu</b></summary>
+<br>
+
+- `ASnakePawn` avance case par case sur la grille, et son corps est affiché en instances.
+- `ASnakeGameMode` gère les étages, place les pommes, les monstres et le gardien, et ajuste la difficulté selon l'étage.
+
+</details>
+
+<details>
+<summary><b>Contrôles</b></summary>
+<br>
 
 | Action | Touches |
 |---|---|
-| Diriger le serpent | `Z` `Q` `S` `D` / `W` `A` `S` `D` / Flèches |
+| Diriger le serpent | `ZQSD`, `WASD` ou les flèches |
 
----
+</details>
 
-## Côté Technique
+<details>
+<summary><b>Stack technique</b></summary>
+<br>
 
-- **Plugin `DungeonGenerator`** : `ADungeonBuilder` génère le donjon dans une grille (`Sol`, `Mur`, `Orbe`, `Vide`) et l'affiche avec des **Instanced Static Meshes**, ce qui permet un rendu fluide même avec des milliers de cases.
-- **Outils dans l'éditeur** : boutons *Graine suivante* et *Graine au hasard* pour tester rapidement des dizaines de donjons.
-- **`ASnakePawn`** : déplacement case par case sur la grille, corps en instances.
-- **`ASnakeGameMode`** : gère les étages, place les pommes, les monstres et le gardien, et règle la difficulté selon l'étage.
+Unreal Engine 5.8 · C++ et Blueprints · Plugin runtime · Data Assets · Git LFS et Perforce
 
----
-
-## Stack Technique
-
-- **Moteur :** Unreal Engine 5
-- **Langage :** C++ & Blueprints
-- **Architecture :** plugin runtime + Data Assets
-- **Versioning :** Git + Git LFS, Perforce
-
----
+</details>
 
 ## Jouer
 
-🎮 Lien itch.io : *bientôt disponible*
+Le jeu sera bientôt disponible sur itch.io.
+
+<br>
+
+<div align="center">
+<sub>Sami Hajadi · UQAC 2026</sub>
+</div>
