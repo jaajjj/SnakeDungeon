@@ -28,6 +28,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snake")
 	int32 LongueurDepart = 3;
 
+	//a regler si le mesh de la tete ne regarde pas vers l'avant (90, -90, 180)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snake")
+	float DecalageTete = 0.f;
+
 	//cases du serpent, la tete en premier
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Snake")
 	TArray<FIntPoint> Corps;

@@ -14,7 +14,6 @@ ASnakeGameMode::ASnakeGameMode()
 {
 	DefaultPawnClass = ASnakePawn::StaticClass();
 
-	//a remplacer par les BP dans BP_SnakeGameMode
 	ClassePomme = ASnakeCible::StaticClass();
 	ClasseEnnemiCroissance = ASnakeCible::StaticClass();
 	ClasseEnnemiReducteur = ASnakeCible::StaticClass();
@@ -39,7 +38,6 @@ void ASnakeGameMode::BeginPlay()
 
 void ASnakeGameMode::PreparerEtage()
 {
-	//on vide l'etage d'avant
 	for (ASnakeCible* Cible : Cibles)
 	{
 		if (Cible)

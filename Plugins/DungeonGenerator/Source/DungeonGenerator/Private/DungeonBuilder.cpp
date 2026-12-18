@@ -178,7 +178,7 @@ void ADungeonBuilder::Tick(float DeltaTime)
 		if (TempsPhase >= DureeEtapeExplosion)
 		{
 			TempsPhase = 0.0f;
-			//si les salles bougent encore, on les dépacent
+			//si salles bougent encore, on les dépacent
 			if (ExplodeStep())
 			{
 				MoveRoomComponents();

@@ -37,7 +37,7 @@ ASnakePawn::ASnakePawn()
 	Segments->SetStaticMesh(Sphere.Object);
 	Segments->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	//camera au-dessus, qui ne tourne pas
+	//camera au-dessus
 	Bras = CreateDefaultSubobject<USpringArmComponent>(TEXT("Bras"));
 	Bras->SetupAttachment(Tete);
 	Bras->SetUsingAbsoluteRotation(true);
@@ -64,7 +64,7 @@ void ASnakePawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
 		return;
 	}
 
-	//actions creees ici, pas besoin d'assets
+	//actions creees ici
 	ContexteInput = NewObject<UInputMappingContext>(this);
 	auto Lier = [&](void (ASnakePawn::*Fonction)(), std::initializer_list<FKey> Touches)
 	{
@@ -113,7 +113,7 @@ void ASnakePawn::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	//pendant l'animation du donjon : camera dezoomee au centre du donjon, puis zoom sur le serpent
+	//pendant l'animation du donjon
 	ASnakeGameMode* Jeu = GetGameMode();
 	const bool bAnimation = Jeu && Jeu->Builder && Jeu->Builder->Phase != EPhaseDonjon::Jeu;
 	if (bAnimation)
@@ -122,7 +122,7 @@ void ASnakePawn::Tick(float DeltaTime)
 	}
 	Bras->TargetArmLength = FMath::FInterpTo(Bras->TargetArmLength, bAnimation ? 6000.f : 1500.f, DeltaTime, 2.f);
 
-	//attend une touche, et la fin de l'animation (sinon la grille est vide et le serpent meurt)
+	//attend une touche, et la fin de l'animation 
 	if (bAnimation || bMort || Corps.Num() == 0 || ProchaineDirection == FIntPoint(0, 0))
 	{
 		return;
@@ -147,7 +147,7 @@ void ASnakePawn::Avancer()
 
 	const FIntPoint Suivante = Corps[0] + Direction;
 
-	//mur ou corps (la queue va bouger donc on la compte pas)
+	//mur ou corps 
 	bool bSurCorps = false;
 	for (int32 i = 0; i < Corps.Num() - 1; i++)
 	{
@@ -212,6 +212,13 @@ void ASnakePawn::MettreAJourVisuels()
 	const FVector Hauteur(0.f, 0.f, TailleCase / 2.f);
 
 	SetActorLocation(Jeu->CaseVersMonde(Corps[0]) + Hauteur);
+
+	//la tete regarde ou elle va
+	if (Direction != FIntPoint(0, 0))
+	{
+		const FVector Vers = Jeu->CaseVersMonde(Corps[0] + Direction) - Jeu->CaseVersMonde(Corps[0]);
+		SetActorRotation(FRotator(0.f, Vers.Rotation().Yaw + DecalageTete, 0.f));
+	}
 
 	TArray<FTransform> Transforms;
 	for (int32 i = 1; i < Corps.Num(); i++)

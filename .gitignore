@@ -21,3 +21,6 @@ Plugins/*/Intermediate/
 # Config locale Perforce
 p4config.txt
 .p4config
+
+# Texture de Woody (droits Disney), gardee hors du repo public
+Content/UI/Images/Woody_toy_story_5_by_edgardaloquendo_dkunibe-pre.uasset
